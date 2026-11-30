@@ -58,6 +58,11 @@ import {
   ArrowUpDownIcon,
   CalendarIcon,
   CheckIcon,
+  ClockIcon,
+  DollarSignIcon,
+  MinusIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -182,6 +187,13 @@ function queryData() {
 }
 
 function handleQueryResult(data) {
+  // Cost comparison queries share the same socket event; route them separately
+  const requestId = data?.params?.requestId;
+  if (typeof requestId === "string" && requestId.startsWith(COMPARISON_PREFIX)) {
+    handleComparisonResult(requestId.slice(COMPARISON_PREFIX.length), data);
+    return;
+  }
+
   isLoading.value = false;
   if (data && Array.isArray(data.readings)) {
     rawReadings.value = data.readings;
@@ -207,13 +219,226 @@ onMounted(() => {
 
   // Initial query with default parameters (last 2 days, all 6 ports)
   queryData();
+  queryComparisons();
+  comparisonTimer = setInterval(queryComparisons, COMPARISON_REFRESH_MS);
 });
 
 onUnmounted(() => {
+  clearInterval(comparisonTimer);
   if (socket) {
     socket.off("power:query_result", handleQueryResult);
   }
 });
+
+
+const COMPARISON_PREFIX = "cost-comparison:";
+const COMPARISON_REFRESH_MS = 60 * 1000;
+const RATE_STORAGE_KEY = "electricityRatePerKwh";
+const DEFAULT_RATE_PER_KWH = 0.16;
+
+const COMPARISON_PERIODS = [
+  { key: "yesterday", label: "Yesterday", detail: "Same time, 1 day ago" },
+  { key: "lastWeek", label: "Last Week", detail: "Same time, 1 week ago" },
+  { key: "lastMonth", label: "Last Month", detail: "Same time, 1 month ago" },
+  { key: "lastYear", label: "Last Year", detail: "Same time, 1 year ago" },
+];
+
+function loadSavedRate() {
+  try {
+    const saved = Number(localStorage.getItem(RATE_STORAGE_KEY));
+    if (saved > 0 && Number.isFinite(saved)) return saved;
+  } catch {
+    // localStorage unavailable; fall back to default
+  }
+  return DEFAULT_RATE_PER_KWH;
+}
+
+const ratePerKwh = ref(loadSavedRate());
+const isRateValid = computed(
+  () => Number.isFinite(ratePerKwh.value) && ratePerKwh.value >= 0,
+);
+
+watch(ratePerKwh, (value) => {
+  if (!isRateValid.value || value === "") return;
+  try {
+    localStorage.setItem(RATE_STORAGE_KEY, String(value));
+  } catch {
+    // ignore storage failures
+  }
+});
+
+let comparisonTimer = null;
+
+const comparisonWindows = ref({});
+const isComparisonLoading = ref(false);
+const pendingComparisons = new Set();
+
+function shiftMonths(date, months) {
+  const d = new Date(date);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - months);
+  const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, daysInMonth));
+  return d;
+}
+
+function shiftForPeriod(date, key) {
+  switch (key) {
+    case "yesterday": {
+      const d = new Date(date);
+      d.setDate(d.getDate() - 1);
+      return d;
+    }
+    case "lastWeek": {
+      const d = new Date(date);
+      d.setDate(d.getDate() - 7);
+      return d;
+    }
+    case "lastMonth":
+      return shiftMonths(date, 1);
+    case "lastYear":
+      return shiftMonths(date, 12);
+    default:
+      return new Date(date);
+  }
+}
+
+/**
+ * Queries the current clock hour so far, plus the same hour-and-elapsed-time
+ * window for each comparison period, so every window covers equal duration.
+ */
+function queryComparisons() {
+  if (!socket) return;
+
+  const now = new Date();
+  const hourStart = new Date(now);
+  hourStart.setMinutes(0, 0, 0);
+  const elapsedMs = Math.max(now.getTime() - hourStart.getTime(), 1);
+
+  const windows = [{ key: "current", start: hourStart }].concat(
+    COMPARISON_PERIODS.map((p) => ({
+      key: p.key,
+      start: shiftForPeriod(hourStart, p.key),
+    })),
+  );
+
+  isComparisonLoading.value = true;
+  pendingComparisons.clear();
+
+  windows.forEach(({ key, start }) => {
+    const end = new Date(start.getTime() + elapsedMs);
+    pendingComparisons.add(key);
+    comparisonWindows.value = {
+      ...comparisonWindows.value,
+      [key]: {
+        ...(comparisonWindows.value[key] || { readings: [] }),
+        start: start.getTime(),
+        end: end.getTime(),
+      },
+    };
+    socket.emit("power:query", {
+      requestId: `${COMPARISON_PREFIX}${key}`,
+      startDate: start.toISOString(),
+      endDate: end.toISOString(),
+      ports: [0, 1, 2, 3, 4, 5],
+    });
+  });
+}
+
+function handleComparisonResult(key, data) {
+  comparisonWindows.value = {
+    ...comparisonWindows.value,
+    [key]: {
+      ...(comparisonWindows.value[key] || {}),
+      readings: Array.isArray(data?.readings) ? data.readings : [],
+    },
+  };
+  pendingComparisons.delete(key);
+  if (pendingComparisons.size === 0) {
+    isComparisonLoading.value = false;
+  }
+}
+
+function summarizeWindow(window) {
+  if (!window || !window.readings || window.readings.length === 0) return null;
+
+  const avgWatts =
+    window.readings.reduce(
+      (sum, reading) =>
+        sum +
+        activeDevices.value.reduce(
+          (acc, d) => acc + (reading.ports?.[d.port] ?? 0),
+          0,
+        ),
+      0,
+    ) / window.readings.length;
+
+  const hours = (window.end - window.start) / (60 * 60 * 1000);
+  const kwh = (avgWatts / 1000) * hours;
+  const cost = isRateValid.value ? kwh * ratePerKwh.value : 0;
+  return { kwh, cost, avgWatts, count: window.readings.length };
+}
+
+const currentHourSummary = computed(() =>
+  summarizeWindow(comparisonWindows.value.current),
+);
+
+const currentHourLabel = computed(() => {
+  const start = comparisonWindows.value.current?.start;
+  if (!start) return "";
+  const from = new Date(start);
+  const to = new Date(start + 60 * 60 * 1000);
+  const fmt = (d) =>
+    d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${fmt(from)} - ${fmt(to)}`;
+});
+
+const comparisonRows = computed(() =>
+  COMPARISON_PERIODS.map((period) => {
+    const window = comparisonWindows.value[period.key];
+    const summary = summarizeWindow(window);
+    const current = currentHourSummary.value;
+
+    let changePct = null;
+    let changeAmount = null;
+    if (summary && current) {
+      changeAmount = current.cost - summary.cost;
+      if (summary.cost > 0) {
+        changePct = (changeAmount / summary.cost) * 100;
+      }
+    }
+
+    return {
+      ...period,
+      summary,
+      changePct,
+      changeAmount,
+      dateLabel: window?.start
+        ? new Date(window.start).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })
+        : "",
+    };
+  }),
+);
+
+function formatCurrency(value) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: value !== 0 && Math.abs(value) < 0.1 ? 4 : 2,
+  }).format(value);
+}
+
+function formatChange(row) {
+  if (row.changePct === null) return "—";
+  const sign = row.changePct > 0 ? "+" : "";
+  return `${sign}${row.changePct.toFixed(1)}%`;
+}
 
 // Parse backend readings into structured chart & table points
 const timeSeriesData = computed(() => {
@@ -667,6 +892,174 @@ function nextPage() {
 
     <!-- Main Content: Chart above Table, both taking full width -->
     <main class="flex flex-col gap-6 w-full">
+      <!-- 0. Current Hour Cost Comparison -->
+      <Card class="w-full">
+        <CardHeader
+          class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="flex items-center gap-2">
+            <DollarSignIcon class="text-primary size-4" />
+            <div>
+              <CardTitle>Current Hour Cost</CardTitle>
+              <CardDescription>
+                This hour so far compared with the same time yesterday, last
+                week, last month and last year.
+              </CardDescription>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 self-start sm:self-auto">
+            <div class="flex items-center gap-1.5">
+              <FieldLabel for="rate-per-kwh" class="text-xs whitespace-nowrap">
+                Rate ($/kWh)
+              </FieldLabel>
+              <Input
+                id="rate-per-kwh"
+                v-model.number="ratePerKwh"
+                type="number"
+                min="0"
+                step="0.01"
+                :aria-invalid="!isRateValid"
+                class="h-8 w-24 text-xs"
+              />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              :disabled="isComparisonLoading"
+              @click="queryComparisons"
+            >
+              <Spinner v-if="isComparisonLoading" class="size-3.5" />
+              <RefreshCwIcon v-else data-icon="inline-start" />
+              Refresh
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent class="flex flex-col gap-4">
+          <FieldError v-if="!isRateValid">
+            Enter a valid electricity rate (0 or greater).
+          </FieldError>
+
+          <!-- Empty State when no devices are selected -->
+          <p
+            v-if="activeDevices.length === 0"
+            class="text-sm text-muted-foreground"
+          >
+            Select at least one device in the filter panel to see costs.
+          </p>
+
+          <div v-else class="grid gap-4 grid-cols-1 lg:grid-cols-5">
+            <!-- Current hour -->
+            <div
+              class="rounded-lg border border-primary/40 bg-primary/5 p-4 flex flex-col gap-1.5 lg:col-span-1"
+            >
+              <div
+                class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              >
+                <ClockIcon class="size-3.5" />
+                This Hour
+              </div>
+              <div
+                v-if="isComparisonLoading && !currentHourSummary"
+                class="flex items-center gap-2 text-sm text-muted-foreground"
+              >
+                <Spinner class="size-3.5" /> Loading...
+              </div>
+              <template v-else-if="currentHourSummary">
+                <div class="text-2xl font-bold font-mono text-foreground">
+                  {{ formatCurrency(currentHourSummary.cost) }}
+                </div>
+                <div class="text-xs font-mono text-muted-foreground">
+                  {{ currentHourSummary.kwh.toFixed(3) }} kWh
+                </div>
+              </template>
+              <div v-else class="text-sm text-muted-foreground">
+                No readings yet this hour.
+              </div>
+              <div class="text-xs text-muted-foreground">
+                {{ currentHourLabel }}
+              </div>
+            </div>
+
+            <!-- Comparison periods -->
+            <div
+              v-for="row in comparisonRows"
+              :key="row.key"
+              class="rounded-lg border border-border/60 p-4 flex flex-col gap-1.5"
+            >
+              <div
+                class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              >
+                {{ row.label }}
+              </div>
+              <template v-if="row.summary">
+                <div class="text-2xl font-bold font-mono text-foreground">
+                  {{ formatCurrency(row.summary.cost) }}
+                </div>
+                <div class="text-xs font-mono text-muted-foreground">
+                  {{ row.summary.kwh.toFixed(3) }} kWh
+                </div>
+                <div
+                  :class="
+                    cn(
+                      'flex items-center gap-1 text-xs font-medium',
+                      row.changePct === null && 'text-muted-foreground',
+                      row.changePct !== null &&
+                        row.changePct > 0 &&
+                        'text-destructive',
+                      row.changePct !== null &&
+                        row.changePct < 0 &&
+                        'text-emerald-600',
+                      row.changePct !== null &&
+                        row.changePct === 0 &&
+                        'text-muted-foreground',
+                    )
+                  "
+                  :title="
+                    row.changeAmount !== null
+                      ? `This hour is ${formatCurrency(Math.abs(row.changeAmount))} ${row.changeAmount > 0 ? 'higher' : 'lower'} than ${row.label.toLowerCase()}`
+                      : ''
+                  "
+                >
+                  <TrendingUpIcon
+                    v-if="row.changePct !== null && row.changePct > 0"
+                    class="size-3.5"
+                  />
+                  <TrendingDownIcon
+                    v-else-if="row.changePct !== null && row.changePct < 0"
+                    class="size-3.5"
+                  />
+                  <MinusIcon v-else class="size-3.5" />
+                  <span>{{ formatChange(row) }}</span>
+                  <span class="font-normal text-muted-foreground">
+                    this hour
+                  </span>
+                </div>
+              </template>
+              <div
+                v-else-if="isComparisonLoading"
+                class="flex items-center gap-2 text-sm text-muted-foreground"
+              >
+                <Spinner class="size-3.5" /> Loading...
+              </div>
+              <div v-else class="text-sm text-muted-foreground">
+                No data recorded.
+              </div>
+              <div class="text-xs text-muted-foreground">
+                {{ row.dateLabel }}
+              </div>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter class="border-t border-border/50 pt-4">
+          <p class="text-xs text-muted-foreground m-0">
+            Cost = average power over the window × elapsed time × rate, using
+            the devices currently selected in the filter panel. Each comparison
+            covers the same hour and the same elapsed minutes as the current
+            hour.
+          </p>
+        </CardFooter>
+      </Card>
+
       <!-- 1. Chart Section (Full Width) -->
       <Card class="w-full">
         <CardHeader
