@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { DollarSignIcon } from "@lucide/vue";
+import { DollarSignIcon, MousePointerClickIcon } from "@lucide/vue";
 import { fetchCostReport } from "@/services/power";
+import EnergySelectionCard from "@/components/charts/EnergySelectionCard.vue";
 import { VisAxis, VisStackedBar, VisStackedBarSelectors, VisTooltip, VisXYContainer } from "@unovis/vue";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -49,6 +50,8 @@ const props = defineProps({
   startDate: { type: String, default: "" },
   endDate: { type: String, default: "" },
   bucketSeconds: { type: Number, default: null },
+  // Power chart points ({ t, total, [device key]: W }); only used to describe a selected range
+  powerPoints: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
 });
 
@@ -215,6 +218,110 @@ function formatXTick(ms) {
   return formatTimestamp(ms);
 }
 
+// ---- Drag-to-select on the chart (same behaviour as the power chart) ----
+// The selection snaps to whole bars. Bar timestamps are the start of their interval.
+const chartWrapper = ref(null);
+const xyChart = ref(null);
+const plotMargin = ref({ top: 8, right: 12, bottom: 28, left: 72 });
+const renderTick = ref(0); // bumped after every render so the band follows the scale
+const selection = ref(null); // { start, end } in ms
+const drag = ref(null); // { x0, x1 } in px while dragging
+
+const stepMs = computed(() => {
+  if (props.bucketSeconds) return props.bucketSeconds * 1000;
+  if (bars.value.length > 1) return bars.value[1].t - bars.value[0].t;
+  return 0;
+});
+
+function onChartRendered(_svg, margin) {
+  plotMargin.value = { ...margin };
+  renderTick.value++;
+}
+
+const getXScale = () => xyChart.value?.component?.components?.[0]?.xScale ?? null;
+
+// Index of the bar whose centre is closest to a pixel x (relative to the wrapper)
+function barIndexAt(x) {
+  const scale = getXScale();
+  if (!scale || bars.value.length === 0) return -1;
+  const t = scale.invert(x - plotMargin.value.left);
+  let best = 0;
+  let bestDist = Infinity;
+  bars.value.forEach((bar, i) => {
+    const dist = Math.abs(bar.t - t);
+    if (dist < bestDist) {
+      best = i;
+      bestDist = dist;
+    }
+  });
+  return best;
+}
+
+function localX(e) {
+  return e.clientX - chartWrapper.value.getBoundingClientRect().left;
+}
+
+function plotBounds() {
+  const m = plotMargin.value;
+  const width = chartWrapper.value?.clientWidth ?? 0;
+  return { left: m.left, right: width - m.right };
+}
+
+function onPointerDown(e) {
+  if (!hasData.value || e.button !== 0 || !stepMs.value || bars.value.length < 1) return;
+  const x = localX(e);
+  const { left, right } = plotBounds();
+  if (x < left || x > right) return;
+  drag.value = { x0: x, x1: x };
+  chartWrapper.value.setPointerCapture(e.pointerId);
+}
+
+function onPointerMove(e) {
+  if (drag.value) drag.value = { ...drag.value, x1: localX(e) };
+}
+
+function onPointerUp(e) {
+  if (!drag.value) return;
+  const { x0, x1 } = drag.value;
+  drag.value = null;
+  chartWrapper.value.releasePointerCapture?.(e.pointerId);
+  if (Math.abs(x1 - x0) < 6) return; // a click, not a drag
+  const a = barIndexAt(Math.min(x0, x1));
+  const b = barIndexAt(Math.max(x0, x1));
+  if (a < 0 || b < 0) return;
+  selection.value = { start: bars.value[a].t, end: bars.value[b].t + stepMs.value };
+}
+
+const band = computed(() => {
+  renderTick.value; // re-evaluate after the chart re-renders
+  const scale = getXScale();
+  if (!scale) return null;
+  const { left, right } = plotBounds();
+  const clamp = (x) => Math.min(right, Math.max(left, x));
+  if (drag.value) {
+    const a = clamp(Math.min(drag.value.x0, drag.value.x1));
+    const b = clamp(Math.max(drag.value.x0, drag.value.x1));
+    return { left: a, width: b - a };
+  }
+  if (selection.value && stepMs.value) {
+    const offset = plotMargin.value.left;
+    const half = stepMs.value / 2;
+    const a = clamp(offset + scale(selection.value.start - half));
+    const b = clamp(offset + scale(selection.value.end - half));
+    if (b - a <= 0) return null;
+    return { left: a, width: b - a };
+  }
+  return null;
+});
+
+// A different range or set of devices makes the old selection meaningless
+watch(
+  () => `${props.startDate}|${props.endDate}|${props.devices.map((d) => d.key).join(",")}`,
+  () => {
+    selection.value = null;
+  },
+);
+
 const costTriggers = {
   [VisStackedBarSelectors.bar]: (d) => {
     const bar = d?.datum ?? d;
@@ -317,11 +424,21 @@ const costTriggers = {
           </div>
         </dl>
 
+        <div
+          ref="chartWrapper"
+          class="relative cursor-crosshair select-none touch-pan-y"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="drag = null"
+        >
         <ChartContainer :config="chartConfig" class="h-48 w-full aspect-auto">
           <VisXYContainer
+            ref="xyChart"
             :data="bars"
             :margin="{ top: 8, right: 12, bottom: 28, left: 72 }"
             :y-domain-min-constraint="[0, 0]"
+            :on-render-complete="onChartRendered"
           >
             <VisStackedBar
               :x="(bar) => bar.t"
@@ -340,6 +457,30 @@ const costTriggers = {
             <VisTooltip :triggers="costTriggers" />
           </VisXYContainer>
         </ChartContainer>
+
+        <div
+          v-if="band"
+          class="pointer-events-none absolute border-x-2 border-primary bg-primary/15"
+          :style="{
+            left: band.left + 'px',
+            width: band.width + 'px',
+            top: plotMargin.top + 'px',
+            bottom: plotMargin.bottom + 'px',
+          }"
+        />
+        </div>
+
+        <EnergySelectionCard
+          v-if="selection"
+          :selection="selection"
+          :points="powerPoints"
+          :devices="devices"
+          @clear="selection = null"
+        />
+        <p v-else class="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <MousePointerClickIcon class="size-3.5" />
+          Drag across the chart to see the energy and cost for that time.
+        </p>
 
         <Separator />
 

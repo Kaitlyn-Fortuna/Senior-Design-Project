@@ -905,6 +905,7 @@ onUnmounted(() => clearChatContext("details", chatSummary));
         :start-date="customStartDate"
         :end-date="customEndDate"
         :bucket-seconds="series.bucketSeconds"
+        :power-points="timeSeriesData"
         :loading="isLoading"
       />
 
