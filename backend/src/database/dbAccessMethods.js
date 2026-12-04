@@ -81,7 +81,7 @@ export const insertRecord = async (currents = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], vo
     return result;
 }
 
-insertRandomRecord = async () => {
+export const insertRandomRecord = async () => {
     insertRecord(
         //current
         [(Math.random() * 100),
