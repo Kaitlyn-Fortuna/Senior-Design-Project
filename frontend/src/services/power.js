@@ -26,3 +26,10 @@ export const fetchPowerSeries = (params) => request("power:series", params);
  * -> { energyWh: [6], cost: [6], avgW, peakW, peakTotalW, seconds, count, first, last }
  */
 export const fetchEnergy = (params) => request("power:energy", params);
+
+/**
+ * This hour compared with the same hour yesterday, last week, last month, and last year.
+ * -> { periods: { thisHour, yesterdayHour, lastWeek, lastMonth, lastYear } }
+ * Each period is { cost: number[6] }.
+ */
+export const fetchCostReport = () => request("power:cost-report", {});

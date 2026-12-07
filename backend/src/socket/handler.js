@@ -1,6 +1,6 @@
 import {config} from '../config.js'
 import {retrieveNewestRecord, retrieveRecentRecords, queryPowerData} from '../database/dbAccessMethods.js'
-import {queryDataSpan, queryPowerSeries, queryEnergy, pickBucketSeconds} from '../database/powerQueries.js'
+import {queryDataSpan, queryPowerSeries, queryEnergy, queryCostReport, pickBucketSeconds} from '../database/powerQueries.js'
 import {loadDeviceConfig} from '../deviceConfig.js'
 
 // Readings sent with power:history (feeds the live graphs on the dashboard)
@@ -86,6 +86,9 @@ const handleSeries = async (params) => {
 /** power:energy { startDate, endDate } | { sinceSeconds } -> energy and cost per port */
 const handleEnergy = async (params) => queryEnergy(pickWindow(params), energySettings());
 
+/** power:cost-report -> this hour vs the same hour yesterday, last week, last month, and last year */
+const handleCostReport = async () => queryCostReport(energySettings());
+
 export const initializeSocketHandlers = (io) =>
     {
         let pollInProgress = false;
@@ -153,6 +156,7 @@ export const initializeSocketHandlers = (io) =>
                 socket.on('power:query', (params) => handlePowerQuery(socket, params));
                 socket.on('power:series', respond(handleSeries));
                 socket.on('power:energy', respond(handleEnergy));
+                socket.on('power:cost-report', respond(handleCostReport));
                 socket.on('disconnect', (reason) => handleDisconnect(socket, reason));
                 socket.on('error', (error) => handleError(socket, error));
             });
