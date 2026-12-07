@@ -71,6 +71,57 @@ function rowsCte(window, { defaultPrice, nominalSeconds, gapCapSeconds }, values
 
 const num = (v) => Number(v) || 0;
 
+/**
+ * Settings the energy/cost queries need, from the device config.
+ * Read the config fresh each time so Setup changes apply right away.
+ */
+export function energySettings(device) {
+  const insertSeconds = device.database.insert_seconds;
+  return {
+    insertSeconds,
+    defaultPrice: device.pricing.price_per_kwh,
+    nominalSeconds: insertSeconds,
+    // A gap longer than this is treated as "not recording", not as usage
+    gapCapSeconds: Math.max(insertSeconds * 5, 10),
+  };
+}
+
+/**
+ * Energy per port for each clock hour (local wall time, as stored).
+ * Returns [{ hour: 'YYYY-MM-DDTHH:00:00' (wall time), seconds (time covered),
+ *            energyWh: [6] }] in time order.
+ */
+export async function queryHourlyEnergy(window, settings) {
+  const values = [];
+  const cte = rowsCte(window, settings, values);
+  const perPort = PORTS.map((p) => `SUM(p${p} * dt) AS e${p}`).join(', ');
+  const sql = `${cte}
+    SELECT to_char(date_trunc('hour', tstamp), 'YYYY-MM-DD"T"HH24:00:00') AS hour,
+      SUM(dt) AS seconds, ${perPort}
+    FROM r GROUP BY 1 ORDER BY 1`;
+  const { rows } = await db.query(sql, values);
+  return rows.map((row) => ({
+    hour: row.hour,
+    seconds: num(row.seconds),
+    energyWh: PORTS.map((p) => num(row[`e${p}`]) / 3600),
+  }));
+}
+
+/** First and last stored hour (wall time), from the timestamp index; cheap. */
+export async function queryDataHours() {
+  const { rows } = await db.query(`SELECT
+    to_char(date_trunc('hour', MIN(tstamp)), 'YYYY-MM-DD"T"HH24') AS first,
+    to_char(date_trunc('hour', MAX(tstamp)), 'YYYY-MM-DD"T"HH24') AS last
+    FROM powerdata`);
+  return rows[0];
+}
+
+/** The database's current local wall time, 'YYYY-MM-DDTHH:MI:SS'. */
+export async function queryWallClock() {
+  const { rows } = await db.query(`SELECT to_char(LOCALTIMESTAMP, 'YYYY-MM-DD"T"HH24:MI:SS') AS now`);
+  return rows[0].now;
+}
+
 /** First and last timestamp in a window (null when it has no rows). */
 export async function queryDataSpan(window) {
   const values = [];

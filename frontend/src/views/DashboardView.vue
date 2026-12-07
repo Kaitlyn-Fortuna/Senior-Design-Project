@@ -38,6 +38,7 @@ import {
   MousePointerClickIcon,
   RadioIcon,
   SettingsIcon,
+  TrendingUpIcon,
   ZapIcon,
 } from "@lucide/vue";
 import {
@@ -374,6 +375,10 @@ onUnmounted(() => clearChatContext("dashboard", chatSummary));
         </p>
       </div>
       <div class="flex items-center gap-2">
+        <Button variant="outline" @click="router.push('/forecast')">
+          <TrendingUpIcon data-icon="inline-start" />
+          Forecast
+        </Button>
         <Button variant="outline" @click="router.push('/setup')">
           <SettingsIcon data-icon="inline-start" />
           Setup

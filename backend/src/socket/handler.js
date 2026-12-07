@@ -1,7 +1,8 @@
 import {config} from '../config.js'
 import {retrieveNewestRecord, retrieveRecentRecords, queryPowerData} from '../database/dbAccessMethods.js'
-import {queryDataSpan, queryPowerSeries, queryEnergy, pickBucketSeconds} from '../database/powerQueries.js'
+import {queryDataSpan, queryPowerSeries, queryEnergy, pickBucketSeconds, energySettings} from '../database/powerQueries.js'
 import {loadDeviceConfig} from '../deviceConfig.js'
+import {getForecast} from '../forecast/index.js'
 
 // Readings sent with power:history (feeds the live graphs on the dashboard)
 const LIVE_HISTORY_RECORDS = 120;
@@ -28,18 +29,8 @@ const serializeReadings = (row) => {
     }
 }
 
-// Settings the energy/cost queries need, read fresh so Setup changes apply right away
-const energySettings = () => {
-    const device = loadDeviceConfig();
-    const insertSeconds = device.database.insert_seconds;
-    return {
-        insertSeconds,
-        defaultPrice: device.pricing.price_per_kwh,
-        nominalSeconds: insertSeconds,
-        // A gap longer than this is treated as "not recording", not as usage
-        gapCapSeconds: Math.max(insertSeconds * 5, 10),
-    };
-};
+// Read fresh so Setup changes apply right away
+const currentEnergySettings = () => energySettings(loadDeviceConfig());
 
 const pickWindow = (params = {}) => ({
     startDate: params.startDate,
@@ -63,7 +54,7 @@ const respond = (handler) => async (params, ack) => {
  * Averages the window into buckets sized to the data actually present.
  */
 const handleSeries = async (params) => {
-    const settings = energySettings();
+    const settings = currentEnergySettings();
     const window = pickWindow(params);
     const span = await queryDataSpan(window);
     if (!span) return { bucketSeconds: null, points: [], span: null };
@@ -84,7 +75,17 @@ const handleSeries = async (params) => {
 };
 
 /** power:energy { startDate, endDate } | { sinceSeconds } -> energy and cost per port */
-const handleEnergy = async (params) => queryEnergy(pickWindow(params), energySettings());
+const handleEnergy = async (params) => queryEnergy(pickWindow(params), currentEnergySettings());
+
+/**
+ * power:forecast { horizon: 'day'|'week'|'month', ports?, recentHours? }
+ * -> projected usage per input with ranges, totals, cost and month-end bill (see forecast/index.js)
+ */
+const handleForecast = async (params) => getForecast({
+    horizon: params.horizon,
+    ports: params.ports,
+    recentHours: params.recentHours,
+});
 
 export const initializeSocketHandlers = (io) =>
     {
@@ -153,6 +154,7 @@ export const initializeSocketHandlers = (io) =>
                 socket.on('power:query', (params) => handlePowerQuery(socket, params));
                 socket.on('power:series', respond(handleSeries));
                 socket.on('power:energy', respond(handleEnergy));
+                socket.on('power:forecast', respond(handleForecast));
                 socket.on('disconnect', (reason) => handleDisconnect(socket, reason));
                 socket.on('error', (error) => handleError(socket, error));
             });

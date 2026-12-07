@@ -26,3 +26,11 @@ export const fetchPowerSeries = (params) => request("power:series", params);
  * -> { energyWh: [6], cost: [6], avgW, peakW, peakTotalW, seconds, count, first, last }
  */
 export const fetchEnergy = (params) => request("power:energy", params);
+
+/**
+ * Projected usage from past readings (statistical model, see backend forecast/).
+ * params: { horizon: "day" | "week" | "month", ports?: number[], recentHours? }
+ * -> { status, message, inputs, total, outlook: { day, week }, days, monthEnd, points, recent, ... }
+ *    status is "ok", "insufficient_data" or "no_inputs".
+ */
+export const fetchForecast = (params) => request("power:forecast", params);
