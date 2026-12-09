@@ -225,6 +225,10 @@ const xyChart = ref(null);
 const plotMargin = ref({ top: 8, right: 12, bottom: 28, left: 72 });
 const renderTick = ref(0); // bumped after every render so the band follows the scale
 const selection = ref(null); // { start, end } in ms
+const selectionResult = ref(null); // energy and cost of the selection, for the chat assistant
+watch(selection, (s) => {
+  if (!s) selectionResult.value = null;
+});
 const drag = ref(null); // { x0, x1 } in px while dragging
 
 const stepMs = computed(() => {
@@ -341,6 +345,48 @@ const costTriggers = {
       <span class="font-mono font-semibold">${formatMoney(bar.total)}</span></div></div>`;
   },
 };
+
+// ---- Chat assistant summary ----
+const round = (n) => +Number(n || 0).toFixed(4);
+// An hour with no readings also adds up to 0, so don't report it as free power
+const hourCostOrNull = (n) => (n > 0 ? round(n) : null);
+
+/** What this card shows, for the chat assistant. Energy and cost per device are in the page's own summary. */
+function chatSummary() {
+  return {
+    range: hasData.value
+      ? {
+          totalCost: round(totalCost.value),
+          days: dayCount.value,
+          costPerDay: round(costPerDay.value),
+          averagePricePerKwh: averageRate.value === null ? null : round(averageRate.value),
+          highestInterval: peak.value
+            ? { at: formatTimestamp(peak.value.t), length: intervalLabel.value, cost: round(peak.value.total) }
+            : null,
+          byDevice: byDevice.value.map((d) => ({
+            name: d.label,
+            averagePricePerKwh: d.rate === null ? null : round(d.rate),
+            percentOfCost: Math.round(d.percent),
+          })),
+        }
+      : null,
+    thisHourCompared: hourPeriods.value
+      ? {
+          total: hourCards.value.map((c) => ({
+            period: c.key === "thisHour" ? "past 60 minutes" : `same hour ${c.label.toLowerCase()}`,
+            cost: hourCostOrNull(c.value),
+            thisHourVersusThen: formatHourDelta(c.delta) || undefined,
+          })),
+          byDevice: hourRows.value.map((d) => ({
+            name: d.label,
+            ...Object.fromEntries(HOUR_SLOTS.map(({ key }) => [key, hourCostOrNull(d[key])])),
+          })),
+        }
+      : hourError.value || "loading",
+    chartSelection: selectionResult.value,
+  };
+}
+defineExpose({ chatSummary });
 </script>
 
 <template>
@@ -476,6 +522,7 @@ const costTriggers = {
           :points="powerPoints"
           :devices="devices"
           @clear="selection = null"
+          @result="selectionResult = $event"
         />
         <p v-else class="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
           <MousePointerClickIcon class="size-3.5" />

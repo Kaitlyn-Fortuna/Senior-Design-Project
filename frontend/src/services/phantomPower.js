@@ -78,3 +78,33 @@ export function usePhantomPower(points, devices, options = {}) {
     }),
   );
 }
+
+const STATUS_NOTES = {
+  loading: "still loading",
+  nodata: "not checked: not enough readings yet, or no devices selected",
+  none: "none detected: every device dropped to idle for part of this period",
+};
+
+/**
+ * Compact version of a result for the chat assistant.
+ * status: the status shown on the card, which can also be "loading".
+ */
+export function describePhantomPower(result, status = result.status) {
+  if (status !== "detected") return { status: STATUS_NOTES[status] ?? status };
+  const round = (n, d) => +Number(n || 0).toFixed(d);
+  const rate = result.yearCost / result.yearKWh;
+  return {
+    status: "detected",
+    alwaysOnW: round(result.phantomW, 1),
+    percentOfAverageUsage: Math.round(result.share * 100),
+    thisPeriod: { kWh: round(result.rangeKWh, 4), cost: round(result.rangeCost, 4) },
+    perYearAtThisRate: { kWh: round(result.yearKWh, 1), cost: round(result.yearCost, 2) },
+    pricePerKwh: round(rate, 4),
+    byDevice: result.devices.map((d) => ({
+      name: d.label,
+      alwaysOnW: round(d.baselineW, 1),
+      averageW: round(d.avgW, 1),
+      costPerYear: round(((d.baselineW * 24 * 365) / 1000) * rate, 2),
+    })),
+  };
+}

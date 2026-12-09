@@ -106,8 +106,9 @@ watch(
   () => {
     if (!result.value) return;
     emit("result", {
-      start: new Date(props.selection.start).toISOString(),
-      end: new Date(props.selection.end).toISOString(),
+      // Local time, so the assistant quotes the same times as this card
+      start: new Date(props.selection.start).toLocaleString(),
+      end: new Date(props.selection.end).toLocaleString(),
       totalKWh: +totals.value.kWh.toFixed(4),
       totalCost: +totals.value.cost.toFixed(4),
       averageW: +totals.value.avgW.toFixed(1),

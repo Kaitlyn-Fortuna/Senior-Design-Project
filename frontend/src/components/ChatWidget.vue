@@ -20,12 +20,12 @@ const PAGES = {
   "/": {
     key: "dashboard",
     label: "Dashboard",
-    suggestions: ["What is using the most power?", "How much has this cost me?", "How can I save energy?"],
+    suggestions: ["What is using the most power?", "How much has this cost me?", "What is phantom power?", "How can I save energy?"],
   },
   "/details": {
     key: "details",
     label: "Details",
-    suggestions: ["When was usage highest?", "Compare my devices", "Anything unusual in this range?"],
+    suggestions: ["When was usage highest?", "Compare my devices", "What is phantom power costing me?", "Anything unusual in this range?"],
   },
   "/setup": {
     key: "setup",

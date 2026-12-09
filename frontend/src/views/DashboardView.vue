@@ -8,7 +8,7 @@ import {
 } from "@/services/inputs";
 import { fetchPowerSeries } from "@/services/power";
 import { setChatContext, clearChatContext } from "@/services/chatContext";
-import { usePhantomPower } from "@/services/phantomPower";
+import { describePhantomPower, usePhantomPower } from "@/services/phantomPower";
 import { useLiveReadings } from "@/composables/useLiveReadings";
 import {
   formatBucket,
@@ -300,6 +300,7 @@ function chatSummary() {
       ? {
           totalW: round(liveTotal.value, 1),
           costPerHour: round(costPerHour.value, 4),
+          costPerMinute: round(costPerHour.value / 60, 5),
           inputs: liveClamps.value.map((c) => ({
             name: c.label,
             W: round(c.power, 1),
@@ -333,6 +334,7 @@ function chatSummary() {
         ? { at: new Date(costMaxMinute.value.t).toLocaleTimeString(), cost: round(costMaxMinute.value.total, 4) }
         : null,
     },
+    phantomPowerLast48Hours: describePhantomPower(phantom.value, phantomStatus.value),
     chartSelection: selectionResult.value,
   };
 }
