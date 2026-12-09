@@ -5,6 +5,7 @@ import { getUser } from "@/services/auth";
 import { allCurrentInputs, enabledCurrentInputs } from "@/services/inputs";
 import { fetchPowerSeries } from "@/services/power";
 import { setChatContext, clearChatContext } from "@/services/chatContext";
+import { usePhantomPower } from "@/services/phantomPower";
 import {
   formatBucket,
   formatDateForInput,
@@ -75,6 +76,7 @@ import {
   ChevronsRightIcon,
   FilterIcon,
   EyeOffIcon,
+  GhostIcon,
   MousePointerClickIcon,
   RadioIcon,
   RotateCcwIcon,
@@ -260,6 +262,15 @@ const timeSeriesData = computed(() =>
 
 const bucketLabel = computed(() => formatBucket(series.value.bucketSeconds));
 
+// Always-on standby load for the selected devices and range
+const phantom = usePhantomPower(
+  () => series.value.points,
+  () => activeDevices.value,
+  () => ({ bucketSeconds: series.value.bucketSeconds }),
+);
+const phantomStatus = computed(() => (isLoading.value ? "loading" : phantom.value.status));
+const phantomSharePct = computed(() => Math.round(phantom.value.share * 100));
+
 // Totals over the whole range for the selected devices
 const rangeTotals = computed(() => {
   const perDevice = activeDevices.value.map((d) => {
@@ -394,6 +405,19 @@ function chatSummary() {
       peakW: round(d.peakW, 1),
       percentOfEnergy: t.kWh > 0 ? Math.round((d.kWh / t.kWh) * 100) : 0,
     })),
+    phantomPower:
+      phantom.value.status === "detected"
+        ? {
+            alwaysOnW: round(phantom.value.phantomW, 1),
+            percentOfAverageUsage: Math.round(phantom.value.share * 100),
+            kWhThisRange: round(phantom.value.rangeKWh, 4),
+            costThisRange: round(phantom.value.rangeCost, 4),
+            byDevice: phantom.value.devices.map((d) => ({
+              name: d.label,
+              baselineW: round(d.baselineW, 1),
+            })),
+          }
+        : null,
     chartSelection: selectionResult.value,
   };
 }
@@ -896,6 +920,88 @@ onUnmounted(() => clearChatContext("details", chatSummary));
               </button>
             </div>
           </template>
+        </CardContent>
+      </Card>
+
+      <!-- Phantom power: always-on standby load -->
+      <Card class="w-full">
+        <CardHeader class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div class="flex items-start gap-2">
+            <GhostIcon class="size-5 mt-0.5 text-muted-foreground" />
+            <div>
+              <CardTitle>Phantom Power</CardTitle>
+              <CardDescription>
+                Standby draw that stays on even when nothing is in use.
+              </CardDescription>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 self-start">
+            <Spinner v-if="phantomStatus === 'loading'" class="size-4 text-primary" />
+            <Badge v-else-if="phantomStatus === 'detected'" variant="secondary">Detected</Badge>
+            <Badge v-else-if="phantomStatus === 'none'" variant="outline">None detected</Badge>
+          </div>
+        </CardHeader>
+
+        <CardContent>
+          <p v-if="phantomStatus === 'loading'" class="text-sm text-muted-foreground py-4 text-center">
+            Checking for standby load...
+          </p>
+          <p v-else-if="phantomStatus === 'nodata'" class="text-sm text-muted-foreground py-4 text-center">
+            Not enough readings yet. Phantom power needs a few hours of data to detect.
+          </p>
+          <p v-else-if="phantomStatus === 'none'" class="text-sm text-muted-foreground py-4 text-center">
+            Every device dropped to idle at some point in this range, so no constant
+            standby load was found.
+          </p>
+
+          <div v-else class="flex flex-col gap-5">
+            <div class="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+              <div>
+                <div class="text-3xl font-bold tracking-tight text-foreground">
+                  {{ formatPower(phantom.phantomW) }}
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  always on · {{ phantomSharePct }}% of your average usage
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-x-8 gap-y-3 text-sm">
+                <div>
+                  <div class="text-xs text-muted-foreground">This range</div>
+                  <div class="font-semibold text-foreground">
+                    {{ formatEnergy(phantom.rangeKWh) }} · {{ formatMoney(phantom.rangeCost) }}
+                  </div>
+                </div>
+                <div>
+                  <div class="text-xs text-muted-foreground">Per year at this rate</div>
+                  <div class="font-semibold text-foreground">
+                    {{ formatEnergy(phantom.yearKWh) }} · {{ formatMoney(phantom.yearCost) }}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div
+              class="h-2 w-full rounded-full bg-muted overflow-hidden"
+              role="img"
+              :aria-label="`Phantom power is ${phantomSharePct}% of average usage`"
+            >
+              <div class="h-full rounded-full bg-primary" :style="{ width: Math.min(100, phantomSharePct) + '%' }" />
+            </div>
+
+            <ul class="flex flex-col gap-2 border-t border-border/50 pt-4">
+              <li
+                v-for="d in phantom.devices"
+                :key="d.key"
+                class="flex items-center justify-between gap-3 text-sm"
+              >
+                <span class="flex items-center gap-2 text-muted-foreground">
+                  <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: d.color }" />
+                  {{ d.label }}
+                </span>
+                <span class="font-mono text-foreground">{{ formatPower(d.baselineW) }}</span>
+              </li>
+            </ul>
+          </div>
         </CardContent>
       </Card>
 
