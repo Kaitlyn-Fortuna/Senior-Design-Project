@@ -33,9 +33,16 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   ActivityIcon,
+  ChevronDownIcon,
   DollarSignIcon,
   GhostIcon,
+  InfoIcon,
   MousePointerClickIcon,
   RadioIcon,
   ZapIcon,
@@ -647,21 +654,83 @@ onUnmounted(() => clearChatContext("dashboard", chatSummary));
               <div class="h-full rounded-full bg-primary" :style="{ width: Math.min(100, phantomSharePct) + '%' }" />
             </div>
 
-            <ul class="flex flex-col gap-2 border-t border-border/50 pt-4 m-0 p-0 list-none">
-              <li
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 border-t border-border/50 pt-4">
+              <div
                 v-for="d in phantom.devices"
                 :key="d.key"
-                class="flex items-center justify-between gap-3 text-sm"
+                class="flex flex-col gap-1 rounded-lg border border-border/50 bg-muted/20 px-3 py-2.5"
               >
-                <span class="flex items-center gap-2 text-muted-foreground">
+                <span class="flex items-center gap-2 text-xs text-muted-foreground">
                   <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: d.color }" />
-                  {{ d.label }}
+                  <span class="truncate">{{ d.label }}</span>
                 </span>
-                <span class="font-mono text-foreground">{{ formatPower(d.baselineW) }}</span>
-              </li>
-            </ul>
+                <span class="font-mono text-lg font-semibold text-foreground">
+                  {{ formatPower(d.baselineW) }}
+                </span>
+              </div>
+            </div>
           </div>
         </CardContent>
+
+        <!-- Collapsible explanation -->
+        <Collapsible class="px-6 pb-6">
+          <CollapsibleTrigger as-child>
+            <button
+              type="button"
+              class="group flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <InfoIcon class="size-3.5" />
+              What is phantom power and how is it calculated?
+              <ChevronDownIcon
+                class="size-3.5 transition-transform group-data-[state=open]:rotate-180"
+              />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div class="mt-3 flex flex-col gap-3 rounded-lg border border-border/50 bg-muted/20 p-4 text-xs text-muted-foreground leading-relaxed">
+              <div>
+                <p class="m-0 mb-1 font-semibold text-foreground">Defining phantom power</p>
+                <p class="m-0">
+                  Phantom power (also called standby or vampire power) is
+                  electricity that devices keep using even when they aren't
+                  actively running. Such as a TV on standby, a charger left
+                  plugged in, or a game console that is "off" but still
+                  connected. It is a small, constant draw that adds up over
+                  time.
+                </p>
+              </div>
+              <div>
+                <p class="m-0 mb-1 font-semibold text-foreground">How it's calculated</p>
+                <ol class="m-0 pl-4 list-decimal flex flex-col gap-1">
+                  <li>
+                    For each device, the lowest power level it reaches over the
+                    last 48 hours is found (the 10th percentile of its
+                    readings, so one-off dips don't count).
+                  </li>
+                  <li>
+                    If that level is under 1 W it is treated as sensor noise or
+                    the device being truly off, and counted as zero.
+                  </li>
+                  <li>
+                    The remaining device baselines are added together to give
+                    the always-on total shown above.
+                  </li>
+                  <li>
+                    Energy is that total in watts multiplied by the hours
+                    covered. The yearly figure repeats the same load for 8,760
+                    hours. Cost uses the actual price per kWh from the data.
+                  </li>
+                </ol>
+              </div>
+              <p class="m-0">
+                Note: This is an estimate from usage patterns. The meter can't tell
+                whether a device is switched off, so devices that are meant to
+                run all the time like a fridge or router will also
+                show up here.
+              </p>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       </Card>
 
       <!-- Cost of power -->
