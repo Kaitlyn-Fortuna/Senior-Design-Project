@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { allCurrentInputs, enabledCurrentInputs } from "@/services/inputs";
 import { fetchPowerSeries } from "@/services/power";
 import { setChatContext, clearChatContext } from "@/services/chatContext";
-import { usePhantomPower } from "@/services/phantomPower";
+import { describePhantomPower, usePhantomPower } from "@/services/phantomPower";
 import {
   formatBucket,
   formatDateForInput,
@@ -378,6 +378,7 @@ function nextPage() {
 }
 
 // ---- Chat assistant summary ----
+const costAnalysis = ref(null); // the Cost Analysis card, which describes its own numbers
 const round = (n, d = 2) => +Number(n || 0).toFixed(d);
 
 function chatSummary() {
@@ -404,19 +405,8 @@ function chatSummary() {
       peakW: round(d.peakW, 1),
       percentOfEnergy: t.kWh > 0 ? Math.round((d.kWh / t.kWh) * 100) : 0,
     })),
-    phantomPower:
-      phantom.value.status === "detected"
-        ? {
-            alwaysOnW: round(phantom.value.phantomW, 1),
-            percentOfAverageUsage: Math.round(phantom.value.share * 100),
-            kWhThisRange: round(phantom.value.rangeKWh, 4),
-            costThisRange: round(phantom.value.rangeCost, 4),
-            byDevice: phantom.value.devices.map((d) => ({
-              name: d.label,
-              baselineW: round(d.baselineW, 1),
-            })),
-          }
-        : null,
+    phantomPower: describePhantomPower(phantom.value, phantomStatus.value),
+    costAnalysis: costAnalysis.value?.chatSummary() ?? null,
     chartSelection: selectionResult.value,
   };
 }
@@ -425,7 +415,7 @@ onMounted(() => setChatContext("details", chatSummary));
 
 // ---- Inline "Summarize" for the chosen range ----
 const rangeSummary = useAiSummary("details-range", () => {
-  const { chartSelection, ...rest } = chatSummary();
+  const { chartSelection, costAnalysis, ...rest } = chatSummary();
   return {
     ...rest,
     profileWatts: powerProfile(timeSeriesData.value, activeDevices.value.map((d) => d.key), {
@@ -1004,6 +994,7 @@ onUnmounted(() => clearChatContext("details", chatSummary));
       </Collapsible>
 
       <CostAnalysis
+        ref="costAnalysis"
         :points="series.points"
         :devices="activeDevices"
         :start-date="customStartDate"
