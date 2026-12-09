@@ -7,10 +7,11 @@ const API_URL = import.meta.env.VITE_API_URL || '';
  * @param {Array} message  chat history [{ role, content }]
  * @param {{ page?: string, context?: object, onDelta?: (text: string) => void, signal?: AbortSignal }} options
  *   page/context: page the user is on and its summary; onDelta: called with each new piece of text;
- *   signal: aborts the request (e.g. when the user starts a new chat)
+ *   signal: aborts the request (e.g. when the user starts a new chat);
+ *   onStatus: called with what the assistant is doing while it runs a tool (e.g. the forecast)
  * @returns {Promise<string>} the full reply
  */
-export async function sendChatMessage(message, { page, context, onDelta, signal } = {}) {
+export async function sendChatMessage(message, { page, context, onDelta, onStatus, signal } = {}) {
     const response = await fetch(`${API_URL}/api/chat`, {
         method: 'POST',
         headers: {
@@ -26,7 +27,7 @@ export async function sendChatMessage(message, { page, context, onDelta, signal 
         throw new Error(data.error || 'Failed to send chat message');
     }
 
-    // Body is newline-delimited JSON: {"delta"} events, then {"done"} or {"error"}
+    // Body is newline-delimited JSON: {"delta"} and {"status"} events, then {"done"} or {"error"}
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
     let reply = '';
@@ -37,6 +38,7 @@ export async function sendChatMessage(message, { page, context, onDelta, signal 
         const event = JSON.parse(line);
         if (event.error) throw new Error(event.error);
         if (event.done) finished = true;
+        if (event.status) onStatus?.(event.status);
         if (event.delta) {
             reply += event.delta;
             onDelta?.(event.delta);

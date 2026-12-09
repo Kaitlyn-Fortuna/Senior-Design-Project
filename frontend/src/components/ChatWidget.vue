@@ -32,6 +32,11 @@ const PAGES = {
     label: "Setup",
     suggestions: ["How do I set up a current clamp?", "What should my price be?", "Why is my power negative?"],
   },
+  "/forecast": {
+    key: "forecast",
+    label: "Forecast",
+    suggestions: ["What will my bill be this month?", "Which device will cost the most this week?", "How accurate is this forecast?"],
+  },
 };
 
 const route = useRoute();
@@ -44,6 +49,7 @@ const draft = ref("");
 const isLoading = ref(false);
 const error = ref("");
 const failedText = ref("");
+const status = ref(""); // what the assistant is doing, e.g. "Running the forecast…"
 const messageList = ref(null);
 const textarea = ref(null);
 
@@ -64,9 +70,9 @@ async function followStream() {
   if (nearBottom) el.scrollTop = el.scrollHeight;
 }
 
-// Typing dots show until the first piece of the reply arrives
+// Typing dots show until the first piece of the reply arrives, and while a tool runs
 const isWaitingForReply = computed(
-  () => isLoading.value && messages.value.at(-1)?.content === "",
+  () => isLoading.value && (messages.value.at(-1)?.content === "" || Boolean(status.value)),
 );
 
 function resizeTextarea() {
@@ -130,6 +136,7 @@ async function onSubmit() {
   draft.value = "";
   error.value = "";
   failedText.value = "";
+  status.value = "";
   isLoading.value = true;
   const controller = new AbortController();
   activeRequest = controller;
@@ -141,7 +148,12 @@ async function onSubmit() {
       context: getChatContext(page),
       signal: controller.signal,
       onDelta: (delta) => {
+        status.value = "";
         reply.content += delta;
+        followStream();
+      },
+      onStatus: (text) => {
+        status.value = text;
         followStream();
       },
     });
@@ -157,6 +169,7 @@ async function onSubmit() {
     if (activeRequest === controller) {
       activeRequest = null;
       isLoading.value = false;
+      status.value = "";
       scrollToBottom();
       textarea.value?.focus();
     }
@@ -265,7 +278,7 @@ const pageLabel = (key) => Object.values(PAGES).find((p) => p.key === key)?.labe
               <h3 class="m-0 text-base font-semibold">How can I help?</h3>
               <p class="m-0 max-w-xs text-sm text-muted-foreground">
                 I can see what's on your {{ currentPage.label.toLowerCase() }} page and answer
-                questions about your usage, costs and setup.
+                questions about your usage, costs, forecasts and setup.
               </p>
             </div>
             <div class="flex flex-col gap-2">
@@ -317,6 +330,7 @@ const pageLabel = (key) => Object.values(PAGES).find((p) => p.key === key)?.labe
               <span class="size-1.5 rounded-full bg-muted-foreground/70 animate-bounce [animation-delay:-0.3s]" />
               <span class="size-1.5 rounded-full bg-muted-foreground/70 animate-bounce [animation-delay:-0.15s]" />
               <span class="size-1.5 rounded-full bg-muted-foreground/70 animate-bounce" />
+              <span v-if="status" class="ml-1.5 text-xs text-muted-foreground">{{ status }}</span>
             </div>
           </div>
 

@@ -1,7 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { getUser, logout } from "../services/auth";
 import {
   enabledCurrentInputs,
   enabledVoltageInputs,
@@ -39,7 +38,6 @@ import {
   GhostIcon,
   MousePointerClickIcon,
   RadioIcon,
-  SettingsIcon,
   ZapIcon,
 } from "@lucide/vue";
 import {
@@ -64,12 +62,6 @@ import {
 } from "@unovis/vue";
 
 const router = useRouter();
-const user = getUser();
-
-function onLogout() {
-  logout();
-  router.push("/login");
-}
 
 const HISTORY_SECONDS = 48 * 3600;
 const COST_WINDOW_SECONDS = 3600;
@@ -78,7 +70,7 @@ const REFRESH_MS = 20_000;
 const devices = enabledCurrentInputs; // only inputs that are turned on
 
 // ---- Live ----
-const { history, latest, connected, isLive, ageSeconds } = useLiveReadings();
+const { history, latest, isLive, ageSeconds } = useLiveReadings();
 
 // Voltage of a leg: what the clamps on that leg measured
 function legVoltage(reading, leg) {
@@ -374,23 +366,11 @@ onUnmounted(() => clearChatContext("dashboard", chatSummary));
 
 <template>
   <div class="max-w-275 mx-auto px-5 pt-7 pb-12 flex flex-col gap-6">
-    <header class="flex justify-between items-center gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-foreground m-0">Energy Monitor</h1>
-        <p class="mt-1.5 text-sm text-muted-foreground flex items-center gap-2 m-0">
-          <Badge :variant="connected ? 'connected' : 'disconnected'">
-            {{ connected ? "Connected" : "Disconnected" }}
-          </Badge>
-          <span v-if="user"> · {{ user.username }}</span>
-        </p>
-      </div>
-      <div class="flex items-center gap-2">
-        <Button variant="outline" @click="router.push('/setup')">
-          <SettingsIcon data-icon="inline-start" />
-          Setup
-        </Button>
-        <Button variant="outline" @click="onLogout"> Log out </Button>
-      </div>
+    <header class="flex flex-col gap-1 border-b border-border/50 pb-5">
+      <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-foreground m-0">Dashboard</h1>
+      <p class="text-sm text-muted-foreground m-0">
+        Live readings, recent usage and cost at a glance.
+      </p>
     </header>
 
     <!-- ===== Live (only while readings arrive in real time) ===== -->

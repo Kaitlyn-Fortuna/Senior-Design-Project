@@ -3,6 +3,7 @@ import LoginView from '../views/LoginView.vue';
 import DashboardView from '../views/DashboardView.vue';
 import DetailView from '../views/DetailView.vue';
 import SetupView from '../views/SetupView.vue';
+import ForecastView from '../views/ForecastView.vue';
 import { getToken } from '../services/auth';
 
 const router = createRouter({
@@ -13,6 +14,7 @@ const router = createRouter({
     { path: '/', component: DashboardView, meta: { requiresAuth: true } },
     { path: '/details', component: DetailView, meta: { requiresAuth: true } },
     { path: '/setup', component: SetupView, meta: { requiresAuth: true } },
+    { path: '/forecast', component: ForecastView, meta: { requiresAuth: true } },
   ],
 });
 
