@@ -1,8 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import {
-  ArrowLeftIcon,
   CalendarRangeIcon,
   ChartLineIcon,
   FlaskConicalIcon,
@@ -11,7 +9,6 @@ import {
   SunIcon,
   TriangleAlertIcon,
 } from "@lucide/vue";
-import { getUser } from "@/services/auth";
 import { enabledCurrentInputs } from "@/services/inputs";
 import { fetchForecast } from "@/services/power";
 import { setChatContext, clearChatContext } from "@/services/chatContext";
@@ -43,8 +40,6 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-const router = useRouter();
-const user = getUser();
 
 const HORIZONS = [
   { value: "day", label: "24 hours", recentHours: 48 },
@@ -193,15 +188,6 @@ watch([horizon, () => selectedDevices.value.map((d) => d.port).join(",")], () =>
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-12 flex flex-col gap-6 w-full">
     <!-- Header -->
     <header class="flex flex-col gap-4">
-      <div class="flex items-center justify-between">
-        <Button variant="outline" size="sm" @click="router.push('/')">
-          <ArrowLeftIcon data-icon="inline-start" />
-          Back to Dashboard
-        </Button>
-        <span v-if="user" class="text-sm text-muted-foreground">
-          Logged in as <strong class="text-foreground">{{ user.username }}</strong>
-        </span>
-      </div>
       <div class="flex flex-col gap-1 border-b border-border/50 pb-5">
         <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-foreground m-0">Energy Forecast</h1>
         <p class="text-sm text-muted-foreground m-0">

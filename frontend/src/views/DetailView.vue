@@ -1,7 +1,5 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
-import { useRouter } from "vue-router";
-import { getUser } from "@/services/auth";
 import { allCurrentInputs, enabledCurrentInputs } from "@/services/inputs";
 import { fetchPowerSeries } from "@/services/power";
 import { setChatContext, clearChatContext } from "@/services/chatContext";
@@ -62,7 +60,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
-  ArrowLeftIcon,
   ArrowUpDownIcon,
   CalendarIcon,
   CheckIcon,
@@ -81,8 +78,6 @@ import {
 } from "@lucide/vue";
 import { cn } from "@/lib/utils";
 
-const router = useRouter();
-const user = getUser();
 
 const AUTO_REFRESH_MS = 15_000;
 const MAX_POINTS = 500;
@@ -422,17 +417,6 @@ onUnmounted(() => clearChatContext("details", chatSummary));
   >
     <!-- Page Header -->
     <header class="flex flex-col gap-4">
-      <div class="flex items-center justify-between">
-        <Button variant="outline" size="sm" @click="router.push('/')">
-          <ArrowLeftIcon data-icon="inline-start" />
-          Back to Dashboard
-        </Button>
-        <span v-if="user" class="text-sm text-muted-foreground">
-          Logged in as
-          <strong class="text-foreground">{{ user.username }}</strong>
-        </span>
-      </div>
-
       <div class="flex flex-col gap-1 border-b border-border/50 pb-5">
         <h1
           class="text-2xl sm:text-3xl font-bold tracking-tight text-foreground m-0"

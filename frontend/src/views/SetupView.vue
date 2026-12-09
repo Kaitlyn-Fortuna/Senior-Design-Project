@@ -1,7 +1,5 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
-import { useRouter } from "vue-router";
-import { getUser } from "@/services/auth";
 import {
   CURRENT_KEYS,
   VOLTAGE_KEYS,
@@ -31,7 +29,6 @@ import {
   ActivityIcon,
   AlertCircleIcon,
   AlertTriangleIcon,
-  ArrowLeftIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -48,8 +45,6 @@ import ConfigNumberField from "@/components/setup/ConfigNumberField.vue";
 import ConfigSelectField from "@/components/setup/ConfigSelectField.vue";
 import { setChatContext, clearChatContext } from "@/services/chatContext";
 
-const router = useRouter();
-const user = getUser();
 
 const SAVE_DELAY_MS = 700;
 
@@ -311,17 +306,6 @@ const errorCount = computed(() => Object.keys(fieldErrors.value).length);
   >
     <!-- Page Header -->
     <header class="flex flex-col gap-4">
-      <div class="flex items-center justify-between">
-        <Button variant="outline" size="sm" @click="router.push('/')">
-          <ArrowLeftIcon data-icon="inline-start" />
-          Back to Dashboard
-        </Button>
-        <span v-if="user" class="text-sm text-muted-foreground">
-          Logged in as
-          <strong class="text-foreground">{{ user.username }}</strong>
-        </span>
-      </div>
-
       <div
         class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border/50 pb-5"
       >
