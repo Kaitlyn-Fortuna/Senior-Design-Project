@@ -14,6 +14,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ChartContainer } from "@/components/ui/chart";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import PanelCollapseToggle from "@/components/details/PanelCollapseToggle.vue";
 import {
   Empty,
   EmptyDescription,
@@ -218,6 +220,8 @@ function formatXTick(ms) {
   return formatTimestamp(ms);
 }
 
+const isOpen = ref(true); // panel expanded/collapsed
+
 // ---- Drag-to-select on the chart (same behaviour as the power chart) ----
 // The selection snaps to whole bars. Bar timestamps are the start of their interval.
 const chartWrapper = ref(null);
@@ -390,257 +394,264 @@ defineExpose({ chatSummary });
 </script>
 
 <template>
-  <Card class="w-full">
-    <CardHeader>
-      <CardTitle class="flex items-center gap-2">
-        <DollarSignIcon class="size-4 text-muted-foreground" />
-        Cost Analysis
-      </CardTitle>
-      <CardDescription>
-        Cost of the devices in view for {{ rangeLabel }}, using the electricity
-        price saved with each reading.
-      </CardDescription>
-    </CardHeader>
-
-    <CardContent>
-      <div class="flex flex-col gap-6">
-      <div v-if="loading && !hasData" class="flex h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Spinner class="size-4 text-primary" />
-        Loading cost…
-      </div>
-
-      <Empty v-else-if="devices.length === 0" class="border border-dashed">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <DollarSignIcon />
-          </EmptyMedia>
-          <EmptyTitle>No devices selected</EmptyTitle>
-          <EmptyDescription>
-            Select one or more devices in the filter to see what they cost.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-
-      <Empty v-else-if="!hasData" class="border border-dashed">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <DollarSignIcon />
-          </EmptyMedia>
-          <EmptyTitle>No cost for this range</EmptyTitle>
-          <EmptyDescription>
-            Choose a date range that has readings. Cost is calculated from the
-            price stored with each one.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-
-      <div v-else class="flex flex-col gap-6">
-        <dl class="m-0 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div class="flex flex-col gap-1">
-            <dt class="text-xs text-muted-foreground">Total cost</dt>
-            <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
-              {{ formatMoney(totalCost) }}
-            </dd>
-          </div>
-          <div class="flex flex-col gap-1">
-            <dt class="text-xs text-muted-foreground">
-              Per day
-              <span class="tabular-nums">({{ dayCount }} {{ dayCount === 1 ? "day" : "days" }})</span>
-            </dt>
-            <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
-              {{ formatMoney(costPerDay) }}
-            </dd>
-          </div>
-          <div class="flex flex-col gap-1">
-            <dt class="text-xs text-muted-foreground">Average price</dt>
-            <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
-              <template v-if="averageRate !== null">{{ formatMoney(averageRate) }}/kWh</template>
-              <span v-else class="text-muted-foreground">—</span>
-            </dd>
-          </div>
-          <div class="flex flex-col gap-1">
-            <dt class="text-xs text-muted-foreground">Highest interval</dt>
-            <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
-              <template v-if="peak">{{ formatMoney(peak.total) }}</template>
-              <span v-else class="text-muted-foreground">—</span>
-            </dd>
-            <p v-if="peak" class="m-0 text-xs text-muted-foreground">
-              {{ formatTimestamp(peak.t) }}
-            </p>
-          </div>
-        </dl>
-
-        <div
-          ref="chartWrapper"
-          class="relative cursor-crosshair select-none touch-pan-y"
-          @pointerdown="onPointerDown"
-          @pointermove="onPointerMove"
-          @pointerup="onPointerUp"
-          @pointercancel="drag = null"
-        >
-        <ChartContainer :config="chartConfig" class="h-48 w-full aspect-auto">
-          <VisXYContainer
-            ref="xyChart"
-            :data="bars"
-            :margin="{ top: 8, right: 12, bottom: 28, left: 72 }"
-            :y-domain-min-constraint="[0, 0]"
-            :on-render-complete="onChartRendered"
-          >
-            <VisStackedBar
-              :x="(bar) => bar.t"
-              :y="costAccessors"
-              :color="costColors"
-              :bar-padding="0.15"
-              :rounded-corners="2"
-            />
-            <VisAxis
-              type="x"
-              :num-ticks="6"
-              :tick-format="formatXTick"
-              :grid-line="false"
-            />
-            <VisAxis type="y" :num-ticks="4" :tick-format="formatMoney" />
-            <VisTooltip :triggers="costTriggers" />
-          </VisXYContainer>
-        </ChartContainer>
-
-        <div
-          v-if="band"
-          class="pointer-events-none absolute border-x-2 border-primary bg-primary/15"
-          :style="{
-            left: band.left + 'px',
-            width: band.width + 'px',
-            top: plotMargin.top + 'px',
-            bottom: plotMargin.bottom + 'px',
-          }"
-        />
-        </div>
-
-        <EnergySelectionCard
-          v-if="selection"
-          :selection="selection"
-          :points="powerPoints"
-          :devices="devices"
-          @clear="selection = null"
-          @result="selectionResult = $event"
-        />
-        <p v-else class="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <MousePointerClickIcon class="size-3.5" />
-          Drag across the chart to see the energy and cost for that time.
-        </p>
-
-        <Separator />
-
-        <div class="overflow-auto rounded-md border border-border/50">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Device</TableHead>
-              <TableHead class="text-right">Energy</TableHead>
-              <TableHead class="text-right">Avg price</TableHead>
-              <TableHead class="text-right">Cost</TableHead>
-              <TableHead class="text-right">Share</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="row in byDevice" :key="row.key">
-              <TableCell>
-                <span class="flex items-center gap-2">
-                  <span
-                    class="size-2.5 shrink-0 rounded-full"
-                    :style="{ backgroundColor: row.color }"
-                  />
-                  <span class="font-medium">{{ row.label }}</span>
-                </span>
-              </TableCell>
-              <TableCell class="text-right font-mono text-muted-foreground">
-                {{ formatEnergy(row.kWh) }}
-              </TableCell>
-              <TableCell class="text-right font-mono text-muted-foreground">
-                <template v-if="row.rate !== null">{{ formatMoney(row.rate) }}/kWh</template>
-                <template v-else>—</template>
-              </TableCell>
-              <TableCell class="text-right font-mono font-medium text-foreground">
-                {{ formatMoney(row.cost) }}
-              </TableCell>
-              <TableCell class="text-right">
-                <Badge variant="secondary">{{ formatPercent(row.percent) }}</Badge>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-        </div>
-      </div>
-
-      <template v-if="devices.length">
-        <Separator />
+  <Collapsible v-model:open="isOpen" class="w-full">
+    <Card class="w-full">
+      <CardHeader class="flex items-start justify-between gap-3">
         <div class="flex flex-col gap-1">
-          <h2 class="m-0 text-sm font-medium text-foreground">This hour, compared</h2>
-          <p class="m-0 text-xs text-muted-foreground">
-            Cost of the past hour next to the same hour yesterday, last week, last month, and last year.
-            The percent is this hour against that earlier hour.
-          </p>
+          <CardTitle class="flex items-center gap-2">
+            <DollarSignIcon class="size-4 text-muted-foreground" />
+            Cost Analysis
+          </CardTitle>
+          <CardDescription>
+            Cost of the devices in view for {{ rangeLabel }}, using the electricity
+            price saved with each reading.
+          </CardDescription>
         </div>
+        <PanelCollapseToggle :open="isOpen" label="cost analysis" />
+      </CardHeader>
 
-        <div v-if="hourLoading && !hourPeriods" class="flex h-24 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Spinner class="size-4 text-primary" />
-          Loading hour comparison…
-        </div>
-        <p v-else-if="hourError" class="m-0 text-sm text-destructive">{{ hourError }}</p>
-
-        <template v-else-if="hourPeriods">
-          <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Card v-for="card in hourCards" :key="card.key" size="sm">
-              <CardHeader class="pb-0">
-                <CardDescription>{{ card.label }}</CardDescription>
-                <CardTitle class="text-lg tabular-nums">{{ formatMoney(card.value) }}</CardTitle>
-              </CardHeader>
-              <CardContent class="flex flex-wrap items-center gap-2">
-                <p class="m-0 text-xs text-muted-foreground">{{ card.hint }}</p>
-                <Badge v-if="card.delta !== null" :variant="hourDeltaVariant(card.delta)">
-                  {{ formatHourDelta(card.delta) }}
-                </Badge>
-              </CardContent>
-            </Card>
+      <CollapsibleContent class="flex flex-col gap-4">
+        <CardContent>
+          <div class="flex flex-col gap-6">
+          <div v-if="loading && !hasData" class="flex h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Spinner class="size-4 text-primary" />
+            Loading cost…
           </div>
 
-          <div class="overflow-auto rounded-md border border-border/50">
+          <Empty v-else-if="devices.length === 0" class="border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <DollarSignIcon />
+              </EmptyMedia>
+              <EmptyTitle>No devices selected</EmptyTitle>
+              <EmptyDescription>
+                Select one or more devices in the filter to see what they cost.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+
+          <Empty v-else-if="!hasData" class="border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <DollarSignIcon />
+              </EmptyMedia>
+              <EmptyTitle>No cost for this range</EmptyTitle>
+              <EmptyDescription>
+                Choose a date range that has readings. Cost is calculated from the
+                price stored with each one.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+
+          <div v-else class="flex flex-col gap-6">
+            <dl class="m-0 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div class="flex flex-col gap-1">
+                <dt class="text-xs text-muted-foreground">Total cost</dt>
+                <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
+                  {{ formatMoney(totalCost) }}
+                </dd>
+              </div>
+              <div class="flex flex-col gap-1">
+                <dt class="text-xs text-muted-foreground">
+                  Per day
+                  <span class="tabular-nums">({{ dayCount }} {{ dayCount === 1 ? "day" : "days" }})</span>
+                </dt>
+                <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
+                  {{ formatMoney(costPerDay) }}
+                </dd>
+              </div>
+              <div class="flex flex-col gap-1">
+                <dt class="text-xs text-muted-foreground">Average price</dt>
+                <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
+                  <template v-if="averageRate !== null">{{ formatMoney(averageRate) }}/kWh</template>
+                  <span v-else class="text-muted-foreground">—</span>
+                </dd>
+              </div>
+              <div class="flex flex-col gap-1">
+                <dt class="text-xs text-muted-foreground">Highest interval</dt>
+                <dd class="m-0 text-lg font-semibold text-foreground tabular-nums">
+                  <template v-if="peak">{{ formatMoney(peak.total) }}</template>
+                  <span v-else class="text-muted-foreground">—</span>
+                </dd>
+                <p v-if="peak" class="m-0 text-xs text-muted-foreground">
+                  {{ formatTimestamp(peak.t) }}
+                </p>
+              </div>
+            </dl>
+
+            <div
+              ref="chartWrapper"
+              class="relative cursor-crosshair select-none touch-pan-y"
+              @pointerdown="onPointerDown"
+              @pointermove="onPointerMove"
+              @pointerup="onPointerUp"
+              @pointercancel="drag = null"
+            >
+            <ChartContainer :config="chartConfig" class="h-48 w-full aspect-auto">
+              <VisXYContainer
+                ref="xyChart"
+                :data="bars"
+                :margin="{ top: 8, right: 12, bottom: 28, left: 72 }"
+                :y-domain-min-constraint="[0, 0]"
+                :on-render-complete="onChartRendered"
+              >
+                <VisStackedBar
+                  :x="(bar) => bar.t"
+                  :y="costAccessors"
+                  :color="costColors"
+                  :bar-padding="0.15"
+                  :rounded-corners="2"
+                />
+                <VisAxis
+                  type="x"
+                  :num-ticks="6"
+                  :tick-format="formatXTick"
+                  :grid-line="false"
+                />
+                <VisAxis type="y" :num-ticks="4" :tick-format="formatMoney" />
+                <VisTooltip :triggers="costTriggers" />
+              </VisXYContainer>
+            </ChartContainer>
+
+            <div
+              v-if="band"
+              class="pointer-events-none absolute border-x-2 border-primary bg-primary/15"
+              :style="{
+                left: band.left + 'px',
+                width: band.width + 'px',
+                top: plotMargin.top + 'px',
+                bottom: plotMargin.bottom + 'px',
+              }"
+            />
+            </div>
+
+            <EnergySelectionCard
+              v-if="selection"
+              :selection="selection"
+              :points="powerPoints"
+              :devices="devices"
+              @clear="selection = null"
+              @result="selectionResult = $event"
+            />
+            <p v-else class="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <MousePointerClickIcon class="size-3.5" />
+              Drag across the chart to see the energy and cost for that time.
+            </p>
+
+            <Separator />
+
+            <div class="overflow-auto rounded-md border border-border/50">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Device</TableHead>
-                  <TableHead class="text-right">This hour</TableHead>
-                  <TableHead class="text-right">Yesterday</TableHead>
-                  <TableHead class="text-right">Last week</TableHead>
-                  <TableHead class="text-right">Last month</TableHead>
-                  <TableHead class="text-right">Last year</TableHead>
+                  <TableHead class="text-right">Energy</TableHead>
+                  <TableHead class="text-right">Avg price</TableHead>
+                  <TableHead class="text-right">Cost</TableHead>
+                  <TableHead class="text-right">Share</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <TableRow v-for="row in hourRows" :key="row.key">
+                <TableRow v-for="row in byDevice" :key="row.key">
                   <TableCell>
                     <span class="flex items-center gap-2">
-                      <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
+                      <span
+                        class="size-2.5 shrink-0 rounded-full"
+                        :style="{ backgroundColor: row.color }"
+                      />
                       <span class="font-medium">{{ row.label }}</span>
                     </span>
                   </TableCell>
-                  <TableCell class="text-right font-mono">{{ formatMoney(row.thisHour) }}</TableCell>
-                  <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.yesterdayHour) }}</TableCell>
-                  <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.lastWeek) }}</TableCell>
-                  <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.lastMonth) }}</TableCell>
-                  <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.lastYear) }}</TableCell>
+                  <TableCell class="text-right font-mono text-muted-foreground">
+                    {{ formatEnergy(row.kWh) }}
+                  </TableCell>
+                  <TableCell class="text-right font-mono text-muted-foreground">
+                    <template v-if="row.rate !== null">{{ formatMoney(row.rate) }}/kWh</template>
+                    <template v-else>—</template>
+                  </TableCell>
+                  <TableCell class="text-right font-mono font-medium text-foreground">
+                    {{ formatMoney(row.cost) }}
+                  </TableCell>
+                  <TableCell class="text-right">
+                    <Badge variant="secondary">{{ formatPercent(row.percent) }}</Badge>
+                  </TableCell>
                 </TableRow>
               </TableBody>
             </Table>
+            </div>
           </div>
-        </template>
-      </template>
-      </div>
-    </CardContent>
 
-    <CardFooter v-if="hasData" class="text-xs text-muted-foreground">
-      A higher average price means that device ran more while the stored rate was higher.
-      {{ formatEnergy(totalKWh) }} used in this range.
-    </CardFooter>
-  </Card>
+          <template v-if="devices.length">
+            <Separator />
+            <div class="flex flex-col gap-1">
+              <h2 class="m-0 text-sm font-medium text-foreground">This hour, compared</h2>
+              <p class="m-0 text-xs text-muted-foreground">
+                Cost of the past hour next to the same hour yesterday, last week, last month, and last year.
+                The percent is this hour against that earlier hour.
+              </p>
+            </div>
+
+            <div v-if="hourLoading && !hourPeriods" class="flex h-24 items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Spinner class="size-4 text-primary" />
+              Loading hour comparison…
+            </div>
+            <p v-else-if="hourError" class="m-0 text-sm text-destructive">{{ hourError }}</p>
+
+            <template v-else-if="hourPeriods">
+              <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                <Card v-for="card in hourCards" :key="card.key" size="sm">
+                  <CardHeader class="pb-0">
+                    <CardDescription>{{ card.label }}</CardDescription>
+                    <CardTitle class="text-lg tabular-nums">{{ formatMoney(card.value) }}</CardTitle>
+                  </CardHeader>
+                  <CardContent class="flex flex-wrap items-center gap-2">
+                    <p class="m-0 text-xs text-muted-foreground">{{ card.hint }}</p>
+                    <Badge v-if="card.delta !== null" :variant="hourDeltaVariant(card.delta)">
+                      {{ formatHourDelta(card.delta) }}
+                    </Badge>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div class="overflow-auto rounded-md border border-border/50">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Device</TableHead>
+                      <TableHead class="text-right">This hour</TableHead>
+                      <TableHead class="text-right">Yesterday</TableHead>
+                      <TableHead class="text-right">Last week</TableHead>
+                      <TableHead class="text-right">Last month</TableHead>
+                      <TableHead class="text-right">Last year</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow v-for="row in hourRows" :key="row.key">
+                      <TableCell>
+                        <span class="flex items-center gap-2">
+                          <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
+                          <span class="font-medium">{{ row.label }}</span>
+                        </span>
+                      </TableCell>
+                      <TableCell class="text-right font-mono">{{ formatMoney(row.thisHour) }}</TableCell>
+                      <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.yesterdayHour) }}</TableCell>
+                      <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.lastWeek) }}</TableCell>
+                      <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.lastMonth) }}</TableCell>
+                      <TableCell class="text-right font-mono text-muted-foreground">{{ formatMoney(row.lastYear) }}</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </div>
+            </template>
+          </template>
+          </div>
+        </CardContent>
+
+        <CardFooter v-if="hasData" class="text-xs text-muted-foreground">
+          A higher average price means that device ran more while the stored rate was higher.
+          {{ formatEnergy(totalKWh) }} used in this range.
+        </CardFooter>
+      </CollapsibleContent>
+    </Card>
+  </Collapsible>
 </template>

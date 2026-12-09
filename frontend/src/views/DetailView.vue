@@ -15,6 +15,7 @@ import {
 import TimeSeriesChart from "@/components/charts/TimeSeriesChart.vue";
 import EnergySelectionCard from "@/components/charts/EnergySelectionCard.vue";
 import CostAnalysis from "@/components/details/CostAnalysis.vue";
+import PanelCollapseToggle from "@/components/details/PanelCollapseToggle.vue";
 import SummarizeButton from "@/components/summary/SummarizeButton.vue";
 import SummaryPanel from "@/components/summary/SummaryPanel.vue";
 import { powerProfile, useAiSummary } from "@/composables/useAiSummary";
@@ -126,8 +127,11 @@ function deselectAllDevices() {
   selectedDeviceKeys.value = [];
 }
 
-// Collapsible filter panel state (default open)
+// Collapsible panel state (all default open)
 const isFilterOpen = ref(true);
+const isChartOpen = ref(true);
+const isPhantomOpen = ref(true);
+const isTableOpen = ref(true);
 
 // Date range state (defaults to past 2 days / 48 hours up to today)
 const today = new Date();
@@ -730,254 +734,264 @@ onUnmounted(() => clearChatContext("details", chatSummary));
     <!-- Main Content: Chart above Table, both taking full width -->
     <main class="flex flex-col gap-6 w-full">
       <!-- 1. Chart Section (Full Width) -->
-      <Card class="w-full">
-        <CardHeader
-          class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-        >
-          <div>
-            <CardTitle>Device Power Usage Trends</CardTitle>
-            <CardDescription>
-              Average power per device<template v-if="bucketLabel">
-                in {{ bucketLabel }} intervals</template>.
-            </CardDescription>
-          </div>
-          <div class="flex items-center gap-2 self-start sm:self-auto">
-            <div
-              v-if="isLoading"
-              class="flex items-center gap-1.5 text-xs text-muted-foreground mr-1"
-            >
-              <Spinner class="size-3.5 text-primary" />
-              <span>Fetching data...</span>
-            </div>
-            <Badge variant="secondary" class="font-mono">
-              {{ timeSeriesData.length }} data points
-            </Badge>
-            <SummarizeButton
-              v-if="!isLoading && activeDevices.length && timeSeriesData.length"
-              label="Summarize range"
-              :loading="rangeSummary.loading.value"
-              @click="rangeSummary.generate()"
-            />
-          </div>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-4">
-          <!-- Loading State for Chart -->
-          <div
-            v-if="isLoading"
-            class="h-72 border border-border/50 rounded-lg flex flex-col items-center justify-center gap-3 bg-muted/10"
+      <Collapsible v-model:open="isChartOpen" class="w-full">
+        <Card class="w-full">
+          <CardHeader
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"
           >
-            <Spinner class="size-8 text-primary" />
-            <p class="text-sm text-muted-foreground animate-pulse">
-              Loading power data from server...
-            </p>
-          </div>
-
-          <p
-            v-else-if="loadError && timeSeriesData.length === 0"
-            class="h-72 flex items-center justify-center text-sm text-destructive border border-dashed border-border rounded-lg"
-          >
-            {{ loadError }}
-          </p>
-
-          <!-- Empty State when no devices are selected -->
-          <Empty
-            v-else-if="activeDevices.length === 0"
-            class="h-72 border border-dashed border-border rounded-lg"
-          >
-            <EmptyMedia variant="icon">
-              <SlidersHorizontalIcon />
-            </EmptyMedia>
-            <EmptyHeader>
-              <EmptyTitle>No devices selected</EmptyTitle>
-              <EmptyDescription>
-                Select one or more devices in the filter panel above to display
-                consumption trends.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" @click="selectAllDevices">
-                Select All Devices
-              </Button>
-            </EmptyContent>
-          </Empty>
-
-          <!-- Empty State when custom date range yields no data or is invalid -->
-          <Empty
-            v-else-if="timeSeriesData.length === 0"
-            class="h-72 border border-dashed border-border rounded-lg"
-          >
-            <EmptyMedia variant="icon">
-              <CalendarIcon />
-            </EmptyMedia>
-            <EmptyHeader>
-              <EmptyTitle>No data found</EmptyTitle>
-              <EmptyDescription>
-                Please choose a valid date range to view power usage readings.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" @click="resetFilters">
-                Reset to Default Range
-              </Button>
-            </EmptyContent>
-          </Empty>
-
-          <!-- Multi-Line Chart Container -->
-          <template v-else>
-            <TimeSeriesChart
-              v-model:selection="selection"
-              :data="timeSeriesData"
-              :series="activeDevices"
-              :y-format="formatPower"
-              selectable
-              show-total
-              class="w-full h-80 min-h-[300px]"
-            />
-
-            <SummaryPanel :summary="rangeSummary" :title="`${activeRangeLabel} · ${activeDevices.length} devices`" />
-
-            <EnergySelectionCard
-              v-if="selection"
-              :selection="selection"
-              :points="timeSeriesData"
-              :devices="activeDevices"
-              @clear="selection = null"
-              @result="selectionResult = $event"
-            />
-            <div v-else class="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-              <span class="flex items-center gap-1.5">
-                <MousePointerClickIcon class="size-3.5" />
-                Drag across the chart to see the energy and cost for that time.
-              </span>
-              <span>
-                Range total:
-                <strong class="text-foreground">{{ formatEnergy(rangeTotals.kWh) }}</strong>
-                ·
-                <strong class="text-foreground">{{ formatMoney(rangeTotals.cost) }}</strong>
-                <template v-if="rangeTotals.peak">
-                  · peak {{ formatPower(rangeTotals.peak.total) }} at {{ rangeTotals.peak.formattedTime }}
-                </template>
-              </span>
-            </div>
-
-            <!-- Interactive Device Legend (Clicking any legend item toggles it) -->
-            <div
-              class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-3 border-t border-border/50 text-xs"
-            >
-              <button
-                v-for="device in devices"
-                :key="device.key"
-                type="button"
-                :class="
-                  cn(
-                    'flex items-center gap-2 cursor-pointer transition-opacity rounded-sm px-1 py-0.5',
-                    !selectedDeviceKeys.includes(device.key) &&
-                      'opacity-40 line-through',
-                  )
-                "
-                :title="
-                  selectedDeviceKeys.includes(device.key)
-                    ? 'Click to hide ' + device.label
-                    : 'Click to show ' + device.label
-                "
-                @click="toggleDevice(device.key)"
-              >
-                <span
-                  class="size-2.5 rounded-full shrink-0"
-                  :style="{ backgroundColor: device.color }"
-                />
-                <span
-                  class="text-muted-foreground font-medium hover:text-foreground"
-                >
-                  {{ device.label }}
-                </span>
-              </button>
-            </div>
-          </template>
-        </CardContent>
-      </Card>
-
-      <!-- Phantom power: always-on standby load -->
-      <Card class="w-full">
-        <CardHeader class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div class="flex items-start gap-2">
-            <GhostIcon class="size-5 mt-0.5 text-muted-foreground" />
             <div>
-              <CardTitle>Phantom Power</CardTitle>
+              <CardTitle>Device Power Usage Trends</CardTitle>
               <CardDescription>
-                Standby draw that stays on even when nothing is in use.
+                Average power per device<template v-if="bucketLabel">
+                  in {{ bucketLabel }} intervals</template>.
               </CardDescription>
             </div>
-          </div>
-          <div class="flex items-center gap-2 self-start">
-            <Spinner v-if="phantomStatus === 'loading'" class="size-4 text-primary" />
-            <Badge v-else-if="phantomStatus === 'detected'" variant="secondary">Detected</Badge>
-            <Badge v-else-if="phantomStatus === 'none'" variant="outline">None detected</Badge>
-          </div>
-        </CardHeader>
-
-        <CardContent>
-          <p v-if="phantomStatus === 'loading'" class="text-sm text-muted-foreground py-4 text-center">
-            Checking for standby load...
-          </p>
-          <p v-else-if="phantomStatus === 'nodata'" class="text-sm text-muted-foreground py-4 text-center">
-            Not enough readings yet. Phantom power needs a few hours of data to detect.
-          </p>
-          <p v-else-if="phantomStatus === 'none'" class="text-sm text-muted-foreground py-4 text-center">
-            Every device dropped to idle at some point in this range, so no constant
-            standby load was found.
-          </p>
-
-          <div v-else class="flex flex-col gap-5">
-            <div class="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
-              <div>
-                <div class="text-3xl font-bold tracking-tight text-foreground">
-                  {{ formatPower(phantom.phantomW) }}
-                </div>
-                <div class="text-xs text-muted-foreground">
-                  always on · {{ phantomSharePct }}% of your average usage
-                </div>
-              </div>
-              <div class="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-                <div>
-                  <div class="text-xs text-muted-foreground">This range</div>
-                  <div class="font-semibold text-foreground">
-                    {{ formatEnergy(phantom.rangeKWh) }} · {{ formatMoney(phantom.rangeCost) }}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-muted-foreground">Per year at this rate</div>
-                  <div class="font-semibold text-foreground">
-                    {{ formatEnergy(phantom.yearKWh) }} · {{ formatMoney(phantom.yearCost) }}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div
-              class="h-2 w-full rounded-full bg-muted overflow-hidden"
-              role="img"
-              :aria-label="`Phantom power is ${phantomSharePct}% of average usage`"
-            >
-              <div class="h-full rounded-full bg-primary" :style="{ width: Math.min(100, phantomSharePct) + '%' }" />
-            </div>
-
-            <ul class="flex flex-col gap-2 border-t border-border/50 pt-4">
-              <li
-                v-for="d in phantom.devices"
-                :key="d.key"
-                class="flex items-center justify-between gap-3 text-sm"
+            <div class="flex items-center gap-2 self-start sm:self-auto">
+              <div
+                v-if="isLoading"
+                class="flex items-center gap-1.5 text-xs text-muted-foreground mr-1"
               >
-                <span class="flex items-center gap-2 text-muted-foreground">
-                  <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: d.color }" />
-                  {{ d.label }}
-                </span>
-                <span class="font-mono text-foreground">{{ formatPower(d.baselineW) }}</span>
-              </li>
-            </ul>
-          </div>
-        </CardContent>
-      </Card>
+                <Spinner class="size-3.5 text-primary" />
+                <span>Fetching data...</span>
+              </div>
+              <Badge variant="secondary" class="font-mono">
+                {{ timeSeriesData.length }} data points
+              </Badge>
+              <SummarizeButton
+                v-if="!isLoading && activeDevices.length && timeSeriesData.length"
+                label="Summarize range"
+                :loading="rangeSummary.loading.value"
+                @click="isChartOpen = true; rangeSummary.generate()"
+              />
+              <PanelCollapseToggle :open="isChartOpen" label="power usage trends" />
+            </div>
+          </CardHeader>
+          <CollapsibleContent>
+            <CardContent class="flex flex-col gap-4">
+              <!-- Loading State for Chart -->
+              <div
+                v-if="isLoading"
+                class="h-72 border border-border/50 rounded-lg flex flex-col items-center justify-center gap-3 bg-muted/10"
+              >
+                <Spinner class="size-8 text-primary" />
+                <p class="text-sm text-muted-foreground animate-pulse">
+                  Loading power data from server...
+                </p>
+              </div>
+
+              <p
+                v-else-if="loadError && timeSeriesData.length === 0"
+                class="h-72 flex items-center justify-center text-sm text-destructive border border-dashed border-border rounded-lg"
+              >
+                {{ loadError }}
+              </p>
+
+              <!-- Empty State when no devices are selected -->
+              <Empty
+                v-else-if="activeDevices.length === 0"
+                class="h-72 border border-dashed border-border rounded-lg"
+              >
+                <EmptyMedia variant="icon">
+                  <SlidersHorizontalIcon />
+                </EmptyMedia>
+                <EmptyHeader>
+                  <EmptyTitle>No devices selected</EmptyTitle>
+                  <EmptyDescription>
+                    Select one or more devices in the filter panel above to display
+                    consumption trends.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button size="sm" @click="selectAllDevices">
+                    Select All Devices
+                  </Button>
+                </EmptyContent>
+              </Empty>
+
+              <!-- Empty State when custom date range yields no data or is invalid -->
+              <Empty
+                v-else-if="timeSeriesData.length === 0"
+                class="h-72 border border-dashed border-border rounded-lg"
+              >
+                <EmptyMedia variant="icon">
+                  <CalendarIcon />
+                </EmptyMedia>
+                <EmptyHeader>
+                  <EmptyTitle>No data found</EmptyTitle>
+                  <EmptyDescription>
+                    Please choose a valid date range to view power usage readings.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button size="sm" @click="resetFilters">
+                    Reset to Default Range
+                  </Button>
+                </EmptyContent>
+              </Empty>
+
+              <!-- Multi-Line Chart Container -->
+              <template v-else>
+                <TimeSeriesChart
+                  v-model:selection="selection"
+                  :data="timeSeriesData"
+                  :series="activeDevices"
+                  :y-format="formatPower"
+                  selectable
+                  show-total
+                  class="w-full h-80 min-h-[300px]"
+                />
+
+                <SummaryPanel :summary="rangeSummary" :title="`${activeRangeLabel} · ${activeDevices.length} devices`" />
+
+                <EnergySelectionCard
+                  v-if="selection"
+                  :selection="selection"
+                  :points="timeSeriesData"
+                  :devices="activeDevices"
+                  @clear="selection = null"
+                  @result="selectionResult = $event"
+                />
+                <div v-else class="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <span class="flex items-center gap-1.5">
+                    <MousePointerClickIcon class="size-3.5" />
+                    Drag across the chart to see the energy and cost for that time.
+                  </span>
+                  <span>
+                    Range total:
+                    <strong class="text-foreground">{{ formatEnergy(rangeTotals.kWh) }}</strong>
+                    ·
+                    <strong class="text-foreground">{{ formatMoney(rangeTotals.cost) }}</strong>
+                    <template v-if="rangeTotals.peak">
+                      · peak {{ formatPower(rangeTotals.peak.total) }} at {{ rangeTotals.peak.formattedTime }}
+                    </template>
+                  </span>
+                </div>
+
+                <!-- Interactive Device Legend (Clicking any legend item toggles it) -->
+                <div
+                  class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-3 border-t border-border/50 text-xs"
+                >
+                  <button
+                    v-for="device in devices"
+                    :key="device.key"
+                    type="button"
+                    :class="
+                      cn(
+                        'flex items-center gap-2 cursor-pointer transition-opacity rounded-sm px-1 py-0.5',
+                        !selectedDeviceKeys.includes(device.key) &&
+                          'opacity-40 line-through',
+                      )
+                    "
+                    :title="
+                      selectedDeviceKeys.includes(device.key)
+                        ? 'Click to hide ' + device.label
+                        : 'Click to show ' + device.label
+                    "
+                    @click="toggleDevice(device.key)"
+                  >
+                    <span
+                      class="size-2.5 rounded-full shrink-0"
+                      :style="{ backgroundColor: device.color }"
+                    />
+                    <span
+                      class="text-muted-foreground font-medium hover:text-foreground"
+                    >
+                      {{ device.label }}
+                    </span>
+                  </button>
+                </div>
+              </template>
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
+
+      <!-- Phantom power: always-on standby load -->
+      <Collapsible v-model:open="isPhantomOpen" class="w-full">
+        <Card class="w-full">
+          <CardHeader class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div class="flex items-start gap-2">
+              <GhostIcon class="size-5 mt-0.5 text-muted-foreground" />
+              <div>
+                <CardTitle>Phantom Power</CardTitle>
+                <CardDescription>
+                  Standby draw that stays on even when nothing is in use.
+                </CardDescription>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 self-start">
+              <Spinner v-if="phantomStatus === 'loading'" class="size-4 text-primary" />
+              <Badge v-else-if="phantomStatus === 'detected'" variant="secondary">Detected</Badge>
+              <Badge v-else-if="phantomStatus === 'none'" variant="outline">None detected</Badge>
+              <PanelCollapseToggle :open="isPhantomOpen" label="phantom power" />
+            </div>
+          </CardHeader>
+
+          <CollapsibleContent>
+            <CardContent>
+              <p v-if="phantomStatus === 'loading'" class="text-sm text-muted-foreground py-4 text-center">
+                Checking for standby load...
+              </p>
+              <p v-else-if="phantomStatus === 'nodata'" class="text-sm text-muted-foreground py-4 text-center">
+                Not enough readings yet. Phantom power needs a few hours of data to detect.
+              </p>
+              <p v-else-if="phantomStatus === 'none'" class="text-sm text-muted-foreground py-4 text-center">
+                Every device dropped to idle at some point in this range, so no constant
+                standby load was found.
+              </p>
+
+              <div v-else class="flex flex-col gap-5">
+                <div class="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+                  <div>
+                    <div class="text-3xl font-bold tracking-tight text-foreground">
+                      {{ formatPower(phantom.phantomW) }}
+                    </div>
+                    <div class="text-xs text-muted-foreground">
+                      always on · {{ phantomSharePct }}% of your average usage
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-x-8 gap-y-3 text-sm">
+                    <div>
+                      <div class="text-xs text-muted-foreground">This range</div>
+                      <div class="font-semibold text-foreground">
+                        {{ formatEnergy(phantom.rangeKWh) }} · {{ formatMoney(phantom.rangeCost) }}
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs text-muted-foreground">Per year at this rate</div>
+                      <div class="font-semibold text-foreground">
+                        {{ formatEnergy(phantom.yearKWh) }} · {{ formatMoney(phantom.yearCost) }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  class="h-2 w-full rounded-full bg-muted overflow-hidden"
+                  role="img"
+                  :aria-label="`Phantom power is ${phantomSharePct}% of average usage`"
+                >
+                  <div class="h-full rounded-full bg-primary" :style="{ width: Math.min(100, phantomSharePct) + '%' }" />
+                </div>
+
+                <ul class="flex flex-col gap-2 border-t border-border/50 pt-4">
+                  <li
+                    v-for="d in phantom.devices"
+                    :key="d.key"
+                    class="flex items-center justify-between gap-3 text-sm"
+                  >
+                    <span class="flex items-center gap-2 text-muted-foreground">
+                      <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: d.color }" />
+                      {{ d.label }}
+                    </span>
+                    <span class="font-mono text-foreground">{{ formatPower(d.baselineW) }}</span>
+                  </li>
+                </ul>
+              </div>
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
 
       <CostAnalysis
         ref="costAnalysis"
@@ -991,219 +1005,224 @@ onUnmounted(() => clearChatContext("details", chatSummary));
       />
 
       <!-- 2. Table Section (Full Width, below Chart) -->
-      <Card class="w-full">
-        <CardHeader
-          class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div>
-            <CardTitle>Readings Data Table</CardTitle>
-            <CardDescription>
-              Average power<template v-if="bucketLabel"> per {{ bucketLabel }} interval</template>,
-              with the energy used and its cost, for the devices shown on the chart.
-            </CardDescription>
-          </div>
-          <div class="flex items-center gap-2">
-            <Button variant="outline" size="sm" @click="toggleSort">
-              <ArrowUpDownIcon data-icon="inline-start" />
-              {{ sortOrder === "desc" ? "Newest First" : "Oldest First" }}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent class="p-0 sm:p-6 sm:pt-0">
-          <div class="rounded-md border border-border/50 overflow-hidden">
-            <div class="max-h-[460px] overflow-auto">
-              <Table>
-                <TableHeader class="sticky top-0 bg-card z-10 shadow-xs">
-                  <TableRow>
-                    <TableHead class="min-w-40 font-semibold">Time</TableHead>
-                    <!-- Dynamic headers for each ACTIVE device -->
-                    <TableHead
-                      v-for="device in activeDevices"
-                      :key="device.key"
-                      class="text-right font-semibold whitespace-nowrap min-w-32"
-                    >
-                      <div class="flex items-center justify-end gap-1.5">
-                        <span
-                          class="size-2 rounded-full shrink-0"
-                          :style="{ backgroundColor: device.color }"
-                        />
-                        <span>{{ device.label }}</span>
-                      </div>
-                    </TableHead>
-                    <TableHead class="text-right font-semibold min-w-24"
-                      >Total</TableHead
-                    >
-                    <TableHead class="text-right font-semibold min-w-24"
-                      >Energy</TableHead
-                    >
-                    <TableHead class="text-right font-semibold min-w-20"
-                      >Cost</TableHead
-                    >
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  <TableRow
-                    v-for="row in paginatedTableData"
-                    :key="row.timestamp"
-                  >
-                    <TableCell
-                      class="font-medium whitespace-nowrap text-foreground"
-                    >
-                      {{ row.formattedTime }}
-                    </TableCell>
-                    <!-- Dynamic columns matching each ACTIVE device -->
-                    <TableCell
-                      v-for="device in activeDevices"
-                      :key="device.key"
-                      class="text-right font-mono text-muted-foreground"
-                    >
-                      {{ formatPower(row[device.key]) }}
-                    </TableCell>
-                    <!-- Row total summing active devices -->
-                    <TableCell
-                      class="text-right font-mono font-medium text-foreground"
-                    >
-                      {{ formatPower(row.total) }}
-                    </TableCell>
-                    <TableCell class="text-right font-mono text-muted-foreground">
-                      {{ formatEnergy(row.energyWh / 1000) }}
-                    </TableCell>
-                    <TableCell class="text-right font-mono text-muted-foreground">
-                      {{ formatMoney(row.cost) }}
-                    </TableCell>
-                  </TableRow>
-
-                  <!-- Loading state for table -->
-                  <TableRow v-if="isLoading">
-                    <TableCell
-                      :colspan="activeDevices.length + 4"
-                      class="h-28 text-center text-muted-foreground"
-                    >
-                      <div class="flex items-center justify-center gap-2">
-                        <Spinner class="size-4 text-primary" />
-                        <span>Loading power records...</span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-
-                  <!-- Empty state for no active devices -->
-                  <TableRow v-else-if="activeDevices.length === 0">
-                    <TableCell
-                      :colspan="devices.length + 4"
-                      class="h-28 text-center text-muted-foreground"
-                    >
-                      No devices selected. Select at least one device in the
-                      filter panel above to display readings.
-                    </TableCell>
-                  </TableRow>
-
-                  <!-- Empty state for no data rows -->
-                  <TableRow v-else-if="paginatedTableData.length === 0">
-                    <TableCell
-                      :colspan="activeDevices.length + 4"
-                      class="h-24 text-center text-muted-foreground"
-                    >
-                      No data available for this range.
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
+      <Collapsible v-model:open="isTableOpen" class="w-full">
+        <Card class="w-full">
+          <CardHeader
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div>
+              <CardTitle>Readings Data Table</CardTitle>
+              <CardDescription>
+                Average power<template v-if="bucketLabel"> per {{ bucketLabel }} interval</template>,
+                with the energy used and its cost, for the devices shown on the chart.
+              </CardDescription>
             </div>
-          </div>
-        </CardContent>
-        <CardFooter
-          class="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/50 pt-4"
-        >
-          <div class="text-xs text-muted-foreground">
-            Showing
-            <strong class="font-medium text-foreground">
-              {{
-                sortedTableData.length === 0
-                  ? 0
-                  : (currentPage - 1) * pageSize + 1
-              }}
-            </strong>
-            to
-            <strong class="font-medium text-foreground">
-              {{ Math.min(currentPage * pageSize, sortedTableData.length) }}
-            </strong>
-            of
-            <strong class="font-medium text-foreground">
-              {{ sortedTableData.length }}
-            </strong>
-            entries
-          </div>
-
-          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <!-- First Page -->
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="currentPage <= 1"
-              aria-label="First page"
-              @click="firstPage"
-            >
-              <ChevronsLeftIcon data-icon="inline-start" />
-              <span class="hidden sm:inline">First</span>
-            </Button>
-
-            <!-- Previous Page -->
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="currentPage <= 1"
-              aria-label="Previous page"
-              @click="prevPage"
-            >
-              <ChevronLeftIcon data-icon="inline-start" />
-              <span class="hidden sm:inline">Previous</span>
-            </Button>
-
-            <!-- Page Number Input in between -->
-            <div
-              class="flex items-center gap-1.5 text-xs text-muted-foreground px-1"
-            >
-              <span>Page</span>
-              <Input
-                v-model="pageInput"
-                type="number"
-                min="1"
-                :max="totalPages"
-                class="h-8 w-16 text-center text-xs"
-                aria-label="Enter page number"
-                @change="onPageChange"
-                @keydown.enter="onPageChange"
-                @blur="onPageChange"
-              />
-              <span>of {{ totalPages }}</span>
+            <div class="flex items-center gap-2">
+              <Button variant="outline" size="sm" @click="toggleSort">
+                <ArrowUpDownIcon data-icon="inline-start" />
+                {{ sortOrder === "desc" ? "Newest First" : "Oldest First" }}
+              </Button>
+              <PanelCollapseToggle :open="isTableOpen" label="readings table" />
             </div>
+          </CardHeader>
+          <CollapsibleContent class="flex flex-col gap-4">
+            <CardContent class="p-0 sm:p-6 sm:pt-0">
+              <div class="rounded-md border border-border/50 overflow-hidden">
+                <div class="max-h-[460px] overflow-auto">
+                  <Table>
+                    <TableHeader class="sticky top-0 bg-card z-10 shadow-xs">
+                      <TableRow>
+                        <TableHead class="min-w-40 font-semibold">Time</TableHead>
+                        <!-- Dynamic headers for each ACTIVE device -->
+                        <TableHead
+                          v-for="device in activeDevices"
+                          :key="device.key"
+                          class="text-right font-semibold whitespace-nowrap min-w-32"
+                        >
+                          <div class="flex items-center justify-end gap-1.5">
+                            <span
+                              class="size-2 rounded-full shrink-0"
+                              :style="{ backgroundColor: device.color }"
+                            />
+                            <span>{{ device.label }}</span>
+                          </div>
+                        </TableHead>
+                        <TableHead class="text-right font-semibold min-w-24"
+                          >Total</TableHead
+                        >
+                        <TableHead class="text-right font-semibold min-w-24"
+                          >Energy</TableHead
+                        >
+                        <TableHead class="text-right font-semibold min-w-20"
+                          >Cost</TableHead
+                        >
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      <TableRow
+                        v-for="row in paginatedTableData"
+                        :key="row.timestamp"
+                      >
+                        <TableCell
+                          class="font-medium whitespace-nowrap text-foreground"
+                        >
+                          {{ row.formattedTime }}
+                        </TableCell>
+                        <!-- Dynamic columns matching each ACTIVE device -->
+                        <TableCell
+                          v-for="device in activeDevices"
+                          :key="device.key"
+                          class="text-right font-mono text-muted-foreground"
+                        >
+                          {{ formatPower(row[device.key]) }}
+                        </TableCell>
+                        <!-- Row total summing active devices -->
+                        <TableCell
+                          class="text-right font-mono font-medium text-foreground"
+                        >
+                          {{ formatPower(row.total) }}
+                        </TableCell>
+                        <TableCell class="text-right font-mono text-muted-foreground">
+                          {{ formatEnergy(row.energyWh / 1000) }}
+                        </TableCell>
+                        <TableCell class="text-right font-mono text-muted-foreground">
+                          {{ formatMoney(row.cost) }}
+                        </TableCell>
+                      </TableRow>
 
-            <!-- Next Page -->
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="currentPage >= totalPages"
-              aria-label="Next page"
-              @click="nextPage"
-            >
-              <span class="hidden sm:inline">Next</span>
-              <ChevronRightIcon data-icon="inline-end" />
-            </Button>
+                      <!-- Loading state for table -->
+                      <TableRow v-if="isLoading">
+                        <TableCell
+                          :colspan="activeDevices.length + 4"
+                          class="h-28 text-center text-muted-foreground"
+                        >
+                          <div class="flex items-center justify-center gap-2">
+                            <Spinner class="size-4 text-primary" />
+                            <span>Loading power records...</span>
+                          </div>
+                        </TableCell>
+                      </TableRow>
 
-            <!-- Last Page -->
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="currentPage >= totalPages"
-              aria-label="Last page"
-              @click="lastPage"
+                      <!-- Empty state for no active devices -->
+                      <TableRow v-else-if="activeDevices.length === 0">
+                        <TableCell
+                          :colspan="devices.length + 4"
+                          class="h-28 text-center text-muted-foreground"
+                        >
+                          No devices selected. Select at least one device in the
+                          filter panel above to display readings.
+                        </TableCell>
+                      </TableRow>
+
+                      <!-- Empty state for no data rows -->
+                      <TableRow v-else-if="paginatedTableData.length === 0">
+                        <TableCell
+                          :colspan="activeDevices.length + 4"
+                          class="h-24 text-center text-muted-foreground"
+                        >
+                          No data available for this range.
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            </CardContent>
+            <CardFooter
+              class="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/50 pt-4"
             >
-              <span class="hidden sm:inline">Last</span>
-              <ChevronsRightIcon data-icon="inline-end" />
-            </Button>
-          </div>
-        </CardFooter>
-      </Card>
+              <div class="text-xs text-muted-foreground">
+                Showing
+                <strong class="font-medium text-foreground">
+                  {{
+                    sortedTableData.length === 0
+                      ? 0
+                      : (currentPage - 1) * pageSize + 1
+                  }}
+                </strong>
+                to
+                <strong class="font-medium text-foreground">
+                  {{ Math.min(currentPage * pageSize, sortedTableData.length) }}
+                </strong>
+                of
+                <strong class="font-medium text-foreground">
+                  {{ sortedTableData.length }}
+                </strong>
+                entries
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <!-- First Page -->
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="currentPage <= 1"
+                  aria-label="First page"
+                  @click="firstPage"
+                >
+                  <ChevronsLeftIcon data-icon="inline-start" />
+                  <span class="hidden sm:inline">First</span>
+                </Button>
+
+                <!-- Previous Page -->
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="currentPage <= 1"
+                  aria-label="Previous page"
+                  @click="prevPage"
+                >
+                  <ChevronLeftIcon data-icon="inline-start" />
+                  <span class="hidden sm:inline">Previous</span>
+                </Button>
+
+                <!-- Page Number Input in between -->
+                <div
+                  class="flex items-center gap-1.5 text-xs text-muted-foreground px-1"
+                >
+                  <span>Page</span>
+                  <Input
+                    v-model="pageInput"
+                    type="number"
+                    min="1"
+                    :max="totalPages"
+                    class="h-8 w-16 text-center text-xs"
+                    aria-label="Enter page number"
+                    @change="onPageChange"
+                    @keydown.enter="onPageChange"
+                    @blur="onPageChange"
+                  />
+                  <span>of {{ totalPages }}</span>
+                </div>
+
+                <!-- Next Page -->
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="currentPage >= totalPages"
+                  aria-label="Next page"
+                  @click="nextPage"
+                >
+                  <span class="hidden sm:inline">Next</span>
+                  <ChevronRightIcon data-icon="inline-end" />
+                </Button>
+
+                <!-- Last Page -->
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="currentPage >= totalPages"
+                  aria-label="Last page"
+                  @click="lastPage"
+                >
+                  <span class="hidden sm:inline">Last</span>
+                  <ChevronsRightIcon data-icon="inline-end" />
+                </Button>
+              </div>
+            </CardFooter>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
     </main>
   </div>
 </template>
