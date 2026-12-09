@@ -8,3 +8,6 @@ dist/
 # Device Specific conguration files
 backend/src/device-configuration.json
 backend/src/device-configuration.json.tmp
+
+# Rows added by backend/scripts/seedHistory.js (used by --clear)
+backend/scripts/.seed-range.json

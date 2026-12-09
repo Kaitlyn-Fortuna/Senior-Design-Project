@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import { getToken } from "./services/auth";
 import { connectSocket } from "./services/socket";
 import ChatWidget from "./components/ChatWidget.vue";
+import NavBar from "./components/NavBar.vue";
 
 const route = useRoute();
 
@@ -22,6 +23,7 @@ watch(
 
 
 <template>
+  <NavBar v-if="route.meta.requiresAuth" />
   <router-view />
   <ChatWidget v-if="route.meta.requiresAuth" />
 </template>

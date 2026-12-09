@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node --test \"src/**/*.test.js\"",
+    "seed:history": "node scripts/seedHistory.js"
   },
   "dependencies": {
     "@influxdata/influxdb-client": "^1.35.0",
