@@ -1,6 +1,6 @@
 import {config} from '../config.js'
 import {retrieveNewestRecord, retrieveRecentRecords, queryPowerData} from '../database/dbAccessMethods.js'
-import {queryDataSpan, queryPowerSeries, queryEnergy, pickBucketSeconds, energySettings} from '../database/powerQueries.js'
+import {queryDataSpan, queryPowerSeries, queryEnergy, queryCostReport, pickBucketSeconds, energySettings} from '../database/powerQueries.js'
 import {loadDeviceConfig} from '../deviceConfig.js'
 import {getForecast} from '../forecast/index.js'
 
@@ -87,6 +87,9 @@ const handleForecast = async (params) => getForecast({
     recentHours: params.recentHours,
 });
 
+/** power:cost-report -> this hour vs the same hour yesterday, last week, last month, and last year */
+const handleCostReport = async () => queryCostReport(currentEnergySettings());
+
 export const initializeSocketHandlers = (io) =>
     {
         let pollInProgress = false;
@@ -155,6 +158,7 @@ export const initializeSocketHandlers = (io) =>
                 socket.on('power:series', respond(handleSeries));
                 socket.on('power:energy', respond(handleEnergy));
                 socket.on('power:forecast', respond(handleForecast));
+                socket.on('power:cost-report', respond(handleCostReport));
                 socket.on('disconnect', (reason) => handleDisconnect(socket, reason));
                 socket.on('error', (error) => handleError(socket, error));
             });

@@ -199,3 +199,47 @@ export async function queryEnergy(window, settings) {
     peakTotalW: num(row.peak_total),
   };
 }
+
+
+const HOUR_WINDOWS = [
+  ['h', 'thisHour', `tstamp >= LOCALTIMESTAMP - interval '1 hour'`],
+  ['y', 'yesterdayHour', `tstamp >= LOCALTIMESTAMP - interval '25 hours' AND tstamp < LOCALTIMESTAMP - interval '24 hours'`],
+  ['w', 'lastWeek', `tstamp >= LOCALTIMESTAMP - interval '7 days 1 hour' AND tstamp < LOCALTIMESTAMP - interval '7 days'`],
+  ['m', 'lastMonth', `tstamp >= LOCALTIMESTAMP - interval '1 month 1 hour' AND tstamp < LOCALTIMESTAMP - interval '1 month'`],
+  ['r', 'lastYear', `tstamp >= LOCALTIMESTAMP - interval '1 year 1 hour' AND tstamp < LOCALTIMESTAMP - interval '1 year'`],
+];
+
+export async function queryCostReport(settings) {
+  const { defaultPrice, nominalSeconds, gapCapSeconds } = settings;
+  const cols = PORTS.map((p) => `p${p}`).join(', ');
+  const sums = PORTS.map((p) => `COALESCE(SUM(p${p} * dt * price), 0) AS c${p}`).join(', ');
+  const bucketCase = HOUR_WINDOWS.map(([prefix, , where]) => `WHEN ${where} THEN '${prefix}'`).join('\n');
+  const sql = `
+    WITH tagged AS (
+      SELECT tstamp, ${cols},
+        COALESCE(NULLIF(powerprice::numeric, 0), $1)::float8 AS price,
+        CASE ${bucketCase} END AS bucket
+      FROM powerdata
+      WHERE ${HOUR_WINDOWS.map(([, , where]) => `(${where})`).join(' OR ')}
+    ),
+    r AS (
+      SELECT *,
+        LEAST(
+          COALESCE(EXTRACT(EPOCH FROM (LEAD(tstamp) OVER (PARTITION BY bucket ORDER BY tstamp) - tstamp)), $2),
+          $3
+        )::float8 AS dt
+      FROM tagged
+      WHERE bucket IS NOT NULL
+    )
+    SELECT bucket, ${sums}
+    FROM r
+    GROUP BY bucket`;
+  const { rows } = await db.query(sql, [defaultPrice, nominalSeconds, gapCapSeconds]);
+  const byBucket = Object.fromEntries(rows.map((row) => [row.bucket, row]));
+  const periods = {};
+  for (const [prefix, name] of HOUR_WINDOWS) {
+    const row = byBucket[prefix] ?? {};
+    periods[name] = { cost: PORTS.map((p) => num(row[`c${p}`]) / 3.6e6) };
+  }
+  return { periods };
+}

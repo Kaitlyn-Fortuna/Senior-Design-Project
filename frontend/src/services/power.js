@@ -34,3 +34,10 @@ export const fetchEnergy = (params) => request("power:energy", params);
  *    status is "ok", "insufficient_data" or "no_inputs".
  */
 export const fetchForecast = (params) => request("power:forecast", params);
+
+/**
+ * This hour compared with the same hour yesterday, last week, last month, and last year.
+ * -> { periods: { thisHour, yesterdayHour, lastWeek, lastMonth, lastYear } }
+ * Each period is { cost: number[6] }.
+ */
+export const fetchCostReport = () => request("power:cost-report", {});

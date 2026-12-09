@@ -13,6 +13,7 @@ import {
 } from "@/lib/format";
 import TimeSeriesChart from "@/components/charts/TimeSeriesChart.vue";
 import EnergySelectionCard from "@/components/charts/EnergySelectionCard.vue";
+import CostAnalysis from "@/components/details/CostAnalysis.vue";
 import SummarizeButton from "@/components/summary/SummarizeButton.vue";
 import SummaryPanel from "@/components/summary/SummaryPanel.vue";
 import { powerProfile, useAiSummary } from "@/composables/useAiSummary";
@@ -881,6 +882,16 @@ onUnmounted(() => clearChatContext("details", chatSummary));
           </template>
         </CardContent>
       </Card>
+
+      <CostAnalysis
+        :points="series.points"
+        :devices="activeDevices"
+        :start-date="customStartDate"
+        :end-date="customEndDate"
+        :bucket-seconds="series.bucketSeconds"
+        :power-points="timeSeriesData"
+        :loading="isLoading"
+      />
 
       <!-- 2. Table Section (Full Width, below Chart) -->
       <Card class="w-full">
