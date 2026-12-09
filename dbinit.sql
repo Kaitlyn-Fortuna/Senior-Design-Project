@@ -2,6 +2,12 @@ DROP TABLE IF EXISTS powerdata;
 DROP INDEX IF EXISTS powerdata_tStamp_idx;
 DROP INDEX IF EXISTS powerdata_isConsolidated_idx;
 DROP INDEX IF EXISTS powerdata_powerPrice_idx;
+
+DROP TABLE IF EXISTS users;
+DROP INDEX IF EXISTS users_username_lower_idx;
+DROP INDEX IF EXISTS users_email_idx;
+DROP INDEX IF EXISTS users_google_id_idx;
+
 CREATE TABLE powerdata (
 	-- Meta
 	pKey 			bigint 		GENERATED ALWAYS AS IDENTITY	PRIMARY KEY,
@@ -44,6 +50,20 @@ CREATE TABLE powerdata (
 	pf4				real		DEFAULT 0.0,
 	pf5				real		DEFAULT 0.0
 );
+CREATE TABLE users (
+	id				BIGINT		GENERATED ALWAYS AS IDENTITY	PRIMARY KEY,
+	username		TEXT 		NOT NULL,
+	email			TEXT,
+	google_id		TEXT,
+	display_name	TEXT,
+	password_hash	TEXT,  -- NULL for Google-only accounts
+	created_at		TIMESTAMPTZ	NOT NULL	DEFAULT NOW()
+);
+
 CREATE INDEX powerdata_tStamp_idx ON powerdata (tStamp);
 CREATE INDEX powerdata_isConsolidated_idx ON powerdata (isConsolidated);
 CREATE INDEX powerdata_powerPrice_idx ON powerdata (powerPrice);
+
+CREATE UNIQUE INDEX	users_username_lower_idx	ON users (LOWER(username));
+CREATE UNIQUE INDEX	users_email_idx				ON users (email) 			WHERE email		IS NOT NULL;
+CREATE UNIQUE INDEX	users_google_id_idx			ON users (google_id) 		WHERE google_id	IS NOT NULL;
