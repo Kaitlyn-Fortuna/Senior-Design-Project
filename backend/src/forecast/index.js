@@ -38,6 +38,12 @@ const MAX_HORIZON_HOURS = 31 * HOURS_PER_DAY;
 // An hour counts only if at least this much of it was recorded
 const MIN_COVERAGE_SECONDS = 1800;
 const RECENT_HOURS_DEFAULT = 72;
+// The forecast works on whole hours, so it can trust a much longer gap between
+// rows than the live pages do (their cap follows the insert interval, which
+// can be 1 s). This lets sparse history, such as seed data 60 s apart, count
+// in full while the meter keeps saving fast. A gap longer than this still
+// counts as "not recording".
+const FORECAST_GAP_CAP_SECONDS = 120;
 
 export const HORIZONS = { day: 24, week: 168 }; // plus "month": until the end of the month
 
@@ -112,7 +118,8 @@ const monthLabel = (nowHour) =>
  */
 export async function getForecast(params = {}) {
   const cfg = loadDeviceConfig();
-  const settings = energySettings(cfg);
+  const live = energySettings(cfg);
+  const settings = { ...live, gapCapSeconds: Math.max(live.gapCapSeconds, FORECAST_GAP_CAP_SECONDS) };
   const price = settings.defaultPrice;
   const { ports, unknown } = resolvePorts(cfg, params.ports);
   const horizon = ["day", "week", "month"].includes(params.horizon) ? params.horizon : "week";

@@ -15,8 +15,12 @@
 //   C4 kitchen/lights lights in the evening, cooking spikes
 //   C5 laundry        washer then dryer, mostly on weekends
 //
-// Rows are 10 s apart. Energy queries treat gaps over 10 s as "not recording"
-// (see gapCapSeconds in socket/handler.js), so don't make the step larger.
+// Rows are 10 s apart. Energy queries treat a gap over gapCapSeconds as "not
+// recording" (see energySettings in src/database/powerQueries.js): that is
+// max(insert_seconds x 5, 10) s on the Dashboard and Detail pages, and at
+// least 120 s for the forecast. A step larger than 10 s still forecasts (up to
+// 120 s), but those pages will under-count energy unless insert_seconds is
+// raised to at least step / 5.
 //
 // Seeded rows are recorded in scripts/.seed-range.json (by primary key and
 // time) so --clear removes exactly those rows and nothing the meter saved.
